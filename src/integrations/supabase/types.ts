@@ -443,6 +443,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          bairro_id: string | null
           codigo: string | null
           created_at: string
           endereco: string | null
@@ -453,6 +454,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          bairro_id?: string | null
           codigo?: string | null
           created_at?: string
           endereco?: string | null
@@ -463,6 +465,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          bairro_id?: string | null
           codigo?: string | null
           created_at?: string
           endereco?: string | null
@@ -472,7 +475,15 @@ export type Database = {
           telefone?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "profiles_bairro_id_fkey"
+            columns: ["bairro_id"]
+            isOneToOne: false
+            referencedRelation: "bairros"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {

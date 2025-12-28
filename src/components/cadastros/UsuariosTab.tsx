@@ -17,9 +17,11 @@ import type { Tables, Enums } from '@/integrations/supabase/types';
 
 type Profile = Tables<'profiles'>;
 type UserRole = Enums<'user_role'>;
+type Bairro = Tables<'bairros'>;
 
 interface UserWithRole extends Profile {
   role?: UserRole | null;
+  bairro?: Bairro | null;
 }
 
 const roleLabels: Record<UserRole, string> = {
@@ -28,25 +30,6 @@ const roleLabels: Record<UserRole, string> = {
   costureira: 'Costureira',
   funcionaria_dobra: 'Funcionária Dobra',
 };
-
-// Extrai cidade/bairro do endereço
-function extractLocation(endereco: string | null): string {
-  if (!endereco) return 'Sem localização';
-  
-  // Tenta extrair cidade do formato "Rua X, Bairro, Cidade - UF"
-  const parts = endereco.split(',').map(p => p.trim());
-  if (parts.length >= 2) {
-    // Pega a última ou penúltima parte que geralmente contém cidade
-    const lastPart = parts[parts.length - 1];
-    const cityMatch = lastPart.match(/^([^-]+)/);
-    if (cityMatch) {
-      return cityMatch[1].trim();
-    }
-    return parts[parts.length - 1];
-  }
-  
-  return 'Sem localização';
-}
 
 export function UsuariosTab() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -59,7 +42,22 @@ export function UsuariosTab() {
     telefone: '',
     pix_chave: '',
     endereco: '',
+    bairro_id: '',
     role: '' as UserRole | '',
+  });
+
+  // Busca bairros cadastrados
+  const { data: bairros } = useQuery({
+    queryKey: ['bairros'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('bairros')
+        .select('*')
+        .eq('ativo', true)
+        .order('nome');
+      if (error) throw error;
+      return data as Bairro[];
+    },
   });
 
   const { data: users, isLoading } = useQuery({
@@ -76,9 +74,15 @@ export function UsuariosTab() {
         .select('*');
       if (rolesError) throw rolesError;
 
+      const { data: bairrosData, error: bairrosError } = await supabase
+        .from('bairros')
+        .select('*');
+      if (bairrosError) throw bairrosError;
+
       return profiles.map((profile) => ({
         ...profile,
         role: roles.find((r) => r.user_id === profile.id)?.role || null,
+        bairro: bairrosData.find((b) => b.id === (profile as any).bairro_id) || null,
       })) as UserWithRole[];
     },
   });
@@ -90,27 +94,37 @@ export function UsuariosTab() {
     return users.filter(u => 
       u.nome.toLowerCase().includes(term) || 
       u.codigo?.toLowerCase().includes(term) ||
-      (u.role && roleLabels[u.role].toLowerCase().includes(term))
+      (u.role && roleLabels[u.role].toLowerCase().includes(term)) ||
+      (u.bairro && u.bairro.nome.toLowerCase().includes(term))
     );
   }, [users, searchTerm]);
 
-  // Agrupa usuários por localização
+  // Agrupa usuários por bairro cadastrado
   const groupedUsers = useMemo(() => {
-    const groups: Record<string, UserWithRole[]> = {};
+    const groups: Record<string, { bairroId: string | null; users: UserWithRole[] }> = {};
+    
     filteredUsers.forEach(user => {
-      const location = extractLocation(user.endereco);
-      if (!groups[location]) {
-        groups[location] = [];
+      const bairroNome = user.bairro?.nome || 'Sem bairro';
+      const bairroId = user.bairro?.id || null;
+      
+      if (!groups[bairroNome]) {
+        groups[bairroNome] = { bairroId, users: [] };
       }
-      groups[location].push(user);
+      groups[bairroNome].users.push(user);
     });
-    // Ordena as localizações, colocando "Sem localização" por último
+    
+    // Ordena os bairros, colocando "Sem bairro" por último
     const sortedKeys = Object.keys(groups).sort((a, b) => {
-      if (a === 'Sem localização') return 1;
-      if (b === 'Sem localização') return -1;
+      if (a === 'Sem bairro') return 1;
+      if (b === 'Sem bairro') return -1;
       return a.localeCompare(b);
     });
-    return sortedKeys.map(key => ({ location: key, users: groups[key] }));
+    
+    return sortedKeys.map(key => ({ 
+      location: key, 
+      bairroId: groups[key].bairroId,
+      users: groups[key].users 
+    }));
   }, [filteredUsers]);
 
   const toggleGroup = (location: string) => {
@@ -134,7 +148,8 @@ export function UsuariosTab() {
           telefone: data.telefone || null,
           pix_chave: data.pix_chave || null,
           endereco: data.endereco || null,
-        })
+          bairro_id: data.bairro_id || null,
+        } as any)
         .eq('id', id);
       if (profileError) throw profileError;
 
@@ -183,7 +198,7 @@ export function UsuariosTab() {
   });
 
   const resetForm = () => {
-    setFormData({ codigo: '', telefone: '', pix_chave: '', endereco: '', role: '' });
+    setFormData({ codigo: '', telefone: '', pix_chave: '', endereco: '', bairro_id: '', role: '' });
     setEditingUser(null);
     setIsDialogOpen(false);
   };
@@ -195,6 +210,7 @@ export function UsuariosTab() {
       telefone: user.telefone || '',
       pix_chave: user.pix_chave || '',
       endereco: user.endereco || '',
+      bairro_id: (user as any).bairro_id || '',
       role: user.role || '',
     });
     setIsDialogOpen(true);
@@ -218,14 +234,14 @@ export function UsuariosTab() {
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Buscar usuário por nome, código ou função..."
+            placeholder="Buscar usuário por nome, código, função ou bairro..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-9"
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Usuários são criados automaticamente quando fazem login. Você pode editar suas informações e remover suas funções.
+          Usuários são criados automaticamente quando fazem login. Você pode editar suas informações e atribuir bairros cadastrados.
         </p>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
@@ -347,6 +363,27 @@ export function UsuariosTab() {
               <DialogTitle>Editar Usuário: {editingUser?.nome}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="bairro_id">Bairro</Label>
+                <Select
+                  value={formData.bairro_id}
+                  onValueChange={(value) => setFormData({ ...formData, bairro_id: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o bairro" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bairros?.map((bairro) => (
+                      <SelectItem key={bairro.id} value={bairro.id}>
+                        {bairro.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Cadastre bairros na aba "Bairros" para poder atribuí-los aos usuários.
+                </p>
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="codigo">Código</Label>
                 <Input
