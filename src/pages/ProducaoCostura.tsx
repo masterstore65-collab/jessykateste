@@ -22,6 +22,65 @@ export default function ProducaoCostura() {
   const [loteId, setLoteId] = useState('');
   const [quantidade, setQuantidade] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [costureiraId, setCostureiraId] = useState('');
+
+  const isEncarregadaOrAdmin = role === 'encarregada' || role === 'admin';
+
+  // Buscar costureiras da equipe (para encarregada) ou todas (para admin)
+  const { data: costureiras = [] } = useQuery({
+    queryKey: ['costureiras-equipe', user?.id, role],
+    queryFn: async () => {
+      if (role === 'admin') {
+        // Admin pode ver todas as costureiras
+        const { data: roles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id')
+          .eq('role', 'costureira');
+        
+        if (rolesError) throw rolesError;
+        if (!roles || roles.length === 0) return [];
+
+        const { data: profiles, error: profilesError } = await supabase
+          .from('profiles')
+          .select('id, nome')
+          .in('id', roles.map(r => r.user_id));
+        
+        if (profilesError) throw profilesError;
+        return profiles || [];
+      } else if (role === 'encarregada') {
+        // Encarregada vê apenas membros da sua equipe que são costureiras
+        const { data: equipe, error: equipeError } = await supabase
+          .from('equipes')
+          .select('membro_id')
+          .eq('encarregada_id', user?.id);
+        
+        if (equipeError) throw equipeError;
+        if (!equipe || equipe.length === 0) return [];
+
+        const membroIds = equipe.map(e => e.membro_id);
+
+        // Filtrar apenas costureiras
+        const { data: roles, error: rolesError } = await supabase
+          .from('user_roles')
+          .select('user_id')
+          .eq('role', 'costureira')
+          .in('user_id', membroIds);
+        
+        if (rolesError) throw rolesError;
+        if (!roles || roles.length === 0) return [];
+
+        const { data: profiles, error: profilesError } = await supabase
+          .from('profiles')
+          .select('id, nome')
+          .in('id', roles.map(r => r.user_id));
+        
+        if (profilesError) throw profilesError;
+        return profiles || [];
+      }
+      return [];
+    },
+    enabled: !!user && isEncarregadaOrAdmin
+  });
 
   const { data: modelos } = useQuery({
     queryKey: ['modelos-avental'],
@@ -49,9 +108,13 @@ export default function ProducaoCostura() {
     },
   });
 
+  // Determinar qual costureira_id usar na query de produções
+  const queryUserId = role === 'costureira' ? user?.id : costureiraId || null;
+
   const { data: producoes, isLoading: loadingProducoes } = useQuery({
-    queryKey: ['producao-costura', user?.id],
+    queryKey: ['producao-costura', queryUserId],
     queryFn: async () => {
+      if (!queryUserId) return [];
       const { data, error } = await supabase
         .from('producao_costura')
         .select(`
@@ -59,19 +122,19 @@ export default function ProducaoCostura() {
           modelo:modelos_avental(nome, valor_costura),
           lote:lotes(numero, semana, ano)
         `)
-        .eq('costureira_id', user?.id)
+        .eq('costureira_id', queryUserId)
         .order('data', { ascending: false })
         .limit(10);
       if (error) throw error;
       return data;
     },
-    enabled: !!user,
+    enabled: !!queryUserId,
   });
 
   const mutation = useMutation({
-    mutationFn: async (values: { data: string; modelo_id: string; lote_id: string | null; quantidade: number; observacoes: string }) => {
+    mutationFn: async (values: { data: string; modelo_id: string; lote_id: string | null; quantidade: number; observacoes: string; costureira_id: string }) => {
       const { error } = await supabase.from('producao_costura').insert({
-        costureira_id: user?.id,
+        costureira_id: values.costureira_id,
         modelo_id: values.modelo_id,
         lote_id: values.lote_id || null,
         data: values.data,
@@ -96,6 +159,13 @@ export default function ProducaoCostura() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    
+    const targetCostureiraId = role === 'costureira' ? user?.id : costureiraId;
+    
+    if (!targetCostureiraId) {
+      toast.error('Selecione uma costureira');
+      return;
+    }
     if (!modeloId || !quantidade) {
       toast.error('Preencha todos os campos obrigatórios');
       return;
@@ -106,6 +176,7 @@ export default function ProducaoCostura() {
       lote_id: loteId || null,
       quantidade: parseInt(quantidade),
       observacoes,
+      costureira_id: targetCostureiraId,
     });
   };
 
@@ -140,6 +211,38 @@ export default function ProducaoCostura() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Seleção de costureira para encarregada/admin */}
+              {isEncarregadaOrAdmin && (
+                <div className="space-y-2">
+                  <Label htmlFor="costureira">Costureira *</Label>
+                  <Select value={costureiraId} onValueChange={setCostureiraId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecione a costureira" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {costureiras.length === 0 ? (
+                        <SelectItem value="none" disabled>
+                          {role === 'encarregada' 
+                            ? 'Nenhuma costureira na sua equipe' 
+                            : 'Nenhuma costureira cadastrada'}
+                        </SelectItem>
+                      ) : (
+                        costureiras.map((c) => (
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.nome}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                  {role === 'encarregada' && costureiras.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Adicione costureiras à sua equipe na página de Equipes.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="data">Data *</Label>
@@ -222,7 +325,11 @@ export default function ProducaoCostura() {
             <CardTitle>Últimos Registros</CardTitle>
           </CardHeader>
           <CardContent>
-            {loadingProducoes ? (
+            {!queryUserId && isEncarregadaOrAdmin ? (
+              <p className="text-center text-muted-foreground py-4">
+                Selecione uma costureira para ver os registros
+              </p>
+            ) : loadingProducoes ? (
               <div className="flex justify-center py-4">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
