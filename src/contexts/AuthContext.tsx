@@ -11,7 +11,7 @@ interface AuthContextType {
   profile: { nome: string; telefone?: string; pix_chave?: string } | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
-  signUp: (email: string, password: string, nome: string) => Promise<{ error: Error | null }>;
+  signUp: (email: string, password: string, nome: string, additionalData?: { codigo?: string | null; telefone?: string | null; endereco?: string | null }) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
 }
 
@@ -85,13 +85,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error };
   };
 
-  const signUp = async (email: string, password: string, nome: string) => {
+  const signUp = async (email: string, password: string, nome: string, additionalData?: { codigo?: string | null; telefone?: string | null; endereco?: string | null }) => {
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         emailRedirectTo: `${window.location.origin}/`,
-        data: { nome }
+        data: { 
+          nome,
+          codigo: additionalData?.codigo,
+          telefone: additionalData?.telefone,
+          endereco: additionalData?.endereco,
+        }
       }
     });
     return { error };
