@@ -193,31 +193,40 @@ export type Database = {
           ativo: boolean
           created_at: string
           descricao: string | null
+          gramatura: number | null
           id: string
           nome: string
           updated_at: string
           valor_costura: number
+          valor_costura_encarregada: number
           valor_dobra: number
+          valor_dobra_encarregada: number
         }
         Insert: {
           ativo?: boolean
           created_at?: string
           descricao?: string | null
+          gramatura?: number | null
           id?: string
           nome: string
           updated_at?: string
           valor_costura?: number
+          valor_costura_encarregada?: number
           valor_dobra?: number
+          valor_dobra_encarregada?: number
         }
         Update: {
           ativo?: boolean
           created_at?: string
           descricao?: string | null
+          gramatura?: number | null
           id?: string
           nome?: string
           updated_at?: string
           valor_costura?: number
+          valor_costura_encarregada?: number
           valor_dobra?: number
+          valor_dobra_encarregada?: number
         }
         Relationships: []
       }

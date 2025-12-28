@@ -21,8 +21,11 @@ export function ModelosTab() {
   const [formData, setFormData] = useState({
     nome: '',
     descricao: '',
+    gramatura: '',
     valor_costura: '',
     valor_dobra: '',
+    valor_costura_encarregada: '',
+    valor_dobra_encarregada: '',
     ativo: true,
   });
 
@@ -32,7 +35,8 @@ export function ModelosTab() {
       const { data, error } = await supabase
         .from('modelos_avental')
         .select('*')
-        .order('nome');
+        .order('nome')
+        .order('gramatura');
       if (error) throw error;
       return data as Modelo[];
     },
@@ -43,8 +47,11 @@ export function ModelosTab() {
       const { error } = await supabase.from('modelos_avental').insert({
         nome: data.nome,
         descricao: data.descricao || null,
+        gramatura: data.gramatura ? parseInt(data.gramatura) : null,
         valor_costura: parseFloat(data.valor_costura) || 0,
         valor_dobra: parseFloat(data.valor_dobra) || 0,
+        valor_costura_encarregada: parseFloat(data.valor_costura_encarregada) || 0,
+        valor_dobra_encarregada: parseFloat(data.valor_dobra_encarregada) || 0,
         ativo: data.ativo,
       });
       if (error) throw error;
@@ -64,8 +71,11 @@ export function ModelosTab() {
         .update({
           nome: data.nome,
           descricao: data.descricao || null,
+          gramatura: data.gramatura ? parseInt(data.gramatura) : null,
           valor_costura: parseFloat(data.valor_costura) || 0,
           valor_dobra: parseFloat(data.valor_dobra) || 0,
+          valor_costura_encarregada: parseFloat(data.valor_costura_encarregada) || 0,
+          valor_dobra_encarregada: parseFloat(data.valor_dobra_encarregada) || 0,
           ativo: data.ativo,
         })
         .eq('id', id);
@@ -80,7 +90,16 @@ export function ModelosTab() {
   });
 
   const resetForm = () => {
-    setFormData({ nome: '', descricao: '', valor_costura: '', valor_dobra: '', ativo: true });
+    setFormData({ 
+      nome: '', 
+      descricao: '', 
+      gramatura: '',
+      valor_costura: '', 
+      valor_dobra: '', 
+      valor_costura_encarregada: '',
+      valor_dobra_encarregada: '',
+      ativo: true 
+    });
     setEditingModelo(null);
     setIsDialogOpen(false);
   };
@@ -90,8 +109,11 @@ export function ModelosTab() {
     setFormData({
       nome: modelo.nome,
       descricao: modelo.descricao || '',
+      gramatura: modelo.gramatura?.toString() || '',
       valor_costura: modelo.valor_costura.toString(),
       valor_dobra: modelo.valor_dobra.toString(),
+      valor_costura_encarregada: modelo.valor_costura_encarregada.toString(),
+      valor_dobra_encarregada: modelo.valor_dobra_encarregada.toString(),
       ativo: modelo.ativo,
     });
     setIsDialogOpen(true);
@@ -124,19 +146,31 @@ export function ModelosTab() {
               Novo Modelo
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>{editingModelo ? 'Editar Modelo' : 'Novo Modelo'}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="nome">Nome *</Label>
-                <Input
-                  id="nome"
-                  value={formData.nome}
-                  onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                  placeholder="Nome do modelo"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="nome">Nome *</Label>
+                  <Input
+                    id="nome"
+                    value={formData.nome}
+                    onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
+                    placeholder="Ex: Branco com manga"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="gramatura">Gramatura</Label>
+                  <Input
+                    id="gramatura"
+                    type="number"
+                    value={formData.gramatura}
+                    onChange={(e) => setFormData({ ...formData, gramatura: e.target.value })}
+                    placeholder="Ex: 20, 30, 40, 50"
+                  />
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="descricao">Descrição</Label>
@@ -147,30 +181,63 @@ export function ModelosTab() {
                   placeholder="Descrição"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="valor_costura">Valor Costura (R$)</Label>
-                  <Input
-                    id="valor_costura"
-                    type="number"
-                    step="0.01"
-                    value={formData.valor_costura}
-                    onChange={(e) => setFormData({ ...formData, valor_costura: e.target.value })}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="valor_dobra">Valor Dobra (R$)</Label>
-                  <Input
-                    id="valor_dobra"
-                    type="number"
-                    step="0.01"
-                    value={formData.valor_dobra}
-                    onChange={(e) => setFormData({ ...formData, valor_dobra: e.target.value })}
-                    placeholder="0.00"
-                  />
+              
+              <div className="border-t pt-4">
+                <p className="text-sm font-medium mb-3">Valores para Colaboradores</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="valor_costura">Costura (R$)</Label>
+                    <Input
+                      id="valor_costura"
+                      type="number"
+                      step="0.01"
+                      value={formData.valor_costura}
+                      onChange={(e) => setFormData({ ...formData, valor_costura: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="valor_dobra">Dobra (R$)</Label>
+                    <Input
+                      id="valor_dobra"
+                      type="number"
+                      step="0.01"
+                      value={formData.valor_dobra}
+                      onChange={(e) => setFormData({ ...formData, valor_dobra: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </div>
                 </div>
               </div>
+
+              <div className="border-t pt-4">
+                <p className="text-sm font-medium mb-3">Valores para Encarregadas</p>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="valor_costura_encarregada">Costura (R$)</Label>
+                    <Input
+                      id="valor_costura_encarregada"
+                      type="number"
+                      step="0.01"
+                      value={formData.valor_costura_encarregada}
+                      onChange={(e) => setFormData({ ...formData, valor_costura_encarregada: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="valor_dobra_encarregada">Dobra (R$)</Label>
+                    <Input
+                      id="valor_dobra_encarregada"
+                      type="number"
+                      step="0.01"
+                      value={formData.valor_dobra_encarregada}
+                      onChange={(e) => setFormData({ ...formData, valor_dobra_encarregada: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex items-center space-x-2">
                 <Switch
                   id="ativo"
@@ -197,42 +264,52 @@ export function ModelosTab() {
         ) : modelos?.length === 0 ? (
           <p className="text-muted-foreground">Nenhum modelo cadastrado.</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead className="text-right">Valor Costura</TableHead>
-                <TableHead className="text-right">Valor Dobra</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-[80px]">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {modelos?.map((modelo) => (
-                <TableRow key={modelo.id}>
-                  <TableCell className="font-medium">{modelo.nome}</TableCell>
-                  <TableCell>{modelo.descricao || '-'}</TableCell>
-                  <TableCell className="text-right">
-                    R$ {Number(modelo.valor_costura).toFixed(2)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    R$ {Number(modelo.valor_dobra).toFixed(2)}
-                  </TableCell>
-                  <TableCell>
-                    <span className={modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}>
-                      {modelo.ativo ? 'Ativo' : 'Inativo'}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Modelo</TableHead>
+                  <TableHead className="text-center">Gram.</TableHead>
+                  <TableHead className="text-right">Costura</TableHead>
+                  <TableHead className="text-right">Dobra</TableHead>
+                  <TableHead className="text-right">Cost. Enc.</TableHead>
+                  <TableHead className="text-right">Dobra Enc.</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-[60px]"></TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {modelos?.map((modelo) => (
+                  <TableRow key={modelo.id}>
+                    <TableCell className="font-medium">{modelo.nome}</TableCell>
+                    <TableCell className="text-center">{modelo.gramatura || '-'}</TableCell>
+                    <TableCell className="text-right">
+                      R$ {Number(modelo.valor_costura).toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      R$ {Number(modelo.valor_dobra).toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      R$ {Number(modelo.valor_costura_encarregada).toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      R$ {Number(modelo.valor_dobra_encarregada).toFixed(2)}
+                    </TableCell>
+                    <TableCell>
+                      <span className={modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}>
+                        {modelo.ativo ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
       </CardContent>
     </Card>
