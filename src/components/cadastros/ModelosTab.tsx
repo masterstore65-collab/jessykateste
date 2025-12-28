@@ -9,8 +9,9 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, Package, Search, Check, X } from 'lucide-react';
+import { Plus, Pencil, Package, Search, Check, X, Trash2 } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Modelo = Tables<'modelos_avental'>;
@@ -118,6 +119,37 @@ export function ModelosTab() {
     onError: () => toast.error('Erro ao atualizar modelos'),
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase
+        .from('modelos_avental')
+        .delete()
+        .eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['modelos'] });
+      toast.success('Modelo deletado!');
+    },
+    onError: () => toast.error('Erro ao deletar modelo. Pode haver produção vinculada.'),
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase
+        .from('modelos_avental')
+        .delete()
+        .in('id', ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['modelos'] });
+      toast.success(`${selectedIds.size} modelo(s) deletado(s)!`);
+      setSelectedIds(new Set());
+    },
+    onError: () => toast.error('Erro ao deletar modelos. Pode haver produção vinculada.'),
+  });
+
   const resetForm = () => {
     setFormData({ 
       nome: '', 
@@ -185,6 +217,14 @@ export function ModelosTab() {
       return;
     }
     bulkUpdateMutation.mutate({ ids: Array.from(selectedIds), ativo });
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedIds.size === 0) {
+      toast.error('Selecione pelo menos um modelo');
+      return;
+    }
+    bulkDeleteMutation.mutate(Array.from(selectedIds));
   };
 
   const isAllSelected = filteredModelos.length > 0 && selectedIds.size === filteredModelos.length;
@@ -328,7 +368,7 @@ export function ModelosTab() {
             />
           </div>
           {isSomeSelected && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               <Button 
                 variant="outline" 
                 size="sm"
@@ -344,11 +384,38 @@ export function ModelosTab() {
                 size="sm"
                 onClick={() => handleBulkActivate(false)}
                 disabled={bulkUpdateMutation.isPending}
-                className="text-destructive border-destructive hover:bg-destructive/10"
+                className="text-orange-600 border-orange-600 hover:bg-orange-50"
               >
                 <X className="mr-1 h-4 w-4" />
                 Desativar ({selectedIds.size})
               </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    disabled={bulkDeleteMutation.isPending}
+                    className="text-destructive border-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="mr-1 h-4 w-4" />
+                    Deletar ({selectedIds.size})
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Tem certeza que deseja deletar {selectedIds.size} modelo(s)? Esta ação não pode ser desfeita.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleBulkDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                      Deletar
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </div>
           )}
         </div>
@@ -377,7 +444,7 @@ export function ModelosTab() {
                   <TableHead className="text-right">Cost. Enc.</TableHead>
                   <TableHead className="text-right">Dobra Enc.</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="w-[60px]"></TableHead>
+                  <TableHead className="w-[100px]"></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -410,9 +477,35 @@ export function ModelosTab() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      <div className="flex gap-1">
+                        <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Tem certeza que deseja deletar o modelo "{modelo.nome} - G{modelo.gramatura}"? Esta ação não pode ser desfeita.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction 
+                                onClick={() => deleteMutation.mutate(modelo.id)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              >
+                                Deletar
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

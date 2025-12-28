@@ -8,8 +8,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Pencil, Users, Search } from 'lucide-react';
+import { Pencil, Users, Search, UserMinus } from 'lucide-react';
 import type { Tables, Enums } from '@/integrations/supabase/types';
 
 type Profile = Tables<'profiles'>;
@@ -87,7 +88,7 @@ export function UsuariosTab() {
           .from('user_roles')
           .select('id')
           .eq('user_id', id)
-          .single();
+          .maybeSingle();
 
         if (existingRole) {
           const { error: roleError } = await supabase
@@ -109,6 +110,21 @@ export function UsuariosTab() {
       resetForm();
     },
     onError: () => toast.error('Erro ao atualizar usuário'),
+  });
+
+  const removeRoleMutation = useMutation({
+    mutationFn: async (userId: string) => {
+      const { error } = await supabase
+        .from('user_roles')
+        .delete()
+        .eq('user_id', userId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users-with-roles'] });
+      toast.success('Função removida do usuário!');
+    },
+    onError: () => toast.error('Erro ao remover função'),
   });
 
   const resetForm = () => {
@@ -152,6 +168,9 @@ export function UsuariosTab() {
             className="pl-9"
           />
         </div>
+        <p className="text-xs text-muted-foreground">
+          Usuários são criados automaticamente quando fazem login. Você pode editar suas informações e remover suas funções.
+        </p>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
         ) : filteredUsers.length === 0 ? (
@@ -166,7 +185,7 @@ export function UsuariosTab() {
                 <TableHead>Código</TableHead>
                 <TableHead>Telefone</TableHead>
                 <TableHead>Função</TableHead>
-                <TableHead className="w-[80px]">Ações</TableHead>
+                <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -185,9 +204,38 @@ export function UsuariosTab() {
                     )}
                   </TableCell>
                   <TableCell>
-                    <Button variant="ghost" size="icon" onClick={() => handleEdit(user)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="icon" onClick={() => handleEdit(user)}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      {user.role && (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                              <UserMinus className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Remover função</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                Tem certeza que deseja remover a função "{roleLabels[user.role]}" do usuário "{user.nome}"?
+                                O usuário continuará existindo mas sem permissões no sistema.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                              <AlertDialogAction 
+                                onClick={() => removeRoleMutation.mutate(user.id)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              >
+                                Remover Função
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}

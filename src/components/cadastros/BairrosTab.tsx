@@ -6,16 +6,19 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, MapPin, Search } from 'lucide-react';
+import { Plus, Pencil, MapPin, Search, Check, X, Trash2 } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Bairro = Tables<'bairros'>;
 
 export function BairrosTab() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBairro, setEditingBairro] = useState<Bairro | null>(null);
@@ -78,6 +81,53 @@ export function BairrosTab() {
     onError: () => toast.error('Erro ao atualizar bairro'),
   });
 
+  const bulkUpdateMutation = useMutation({
+    mutationFn: async ({ ids, ativo }: { ids: string[]; ativo: boolean }) => {
+      const { error } = await supabase
+        .from('bairros')
+        .update({ ativo })
+        .in('id', ids);
+      if (error) throw error;
+    },
+    onSuccess: (_, { ativo }) => {
+      queryClient.invalidateQueries({ queryKey: ['bairros'] });
+      toast.success(`${selectedIds.size} bairro(s) ${ativo ? 'ativado(s)' : 'desativado(s)'}!`);
+      setSelectedIds(new Set());
+    },
+    onError: () => toast.error('Erro ao atualizar bairros'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase
+        .from('bairros')
+        .delete()
+        .eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bairros'] });
+      toast.success('Bairro deletado!');
+    },
+    onError: () => toast.error('Erro ao deletar bairro. Pode haver dados vinculados.'),
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase
+        .from('bairros')
+        .delete()
+        .in('id', ids);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bairros'] });
+      toast.success(`${selectedIds.size} bairro(s) deletado(s)!`);
+      setSelectedIds(new Set());
+    },
+    onError: () => toast.error('Erro ao deletar bairros. Pode haver dados vinculados.'),
+  });
+
   const resetForm = () => {
     setFormData({ nome: '', ativo: true });
     setEditingBairro(null);
@@ -105,6 +155,43 @@ export function BairrosTab() {
       createMutation.mutate(formData);
     }
   };
+
+  const toggleSelect = (id: string) => {
+    const newSelected = new Set(selectedIds);
+    if (newSelected.has(id)) {
+      newSelected.delete(id);
+    } else {
+      newSelected.add(id);
+    }
+    setSelectedIds(newSelected);
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredBairros.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredBairros.map(b => b.id)));
+    }
+  };
+
+  const handleBulkActivate = (ativo: boolean) => {
+    if (selectedIds.size === 0) {
+      toast.error('Selecione pelo menos um bairro');
+      return;
+    }
+    bulkUpdateMutation.mutate({ ids: Array.from(selectedIds), ativo });
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedIds.size === 0) {
+      toast.error('Selecione pelo menos um bairro');
+      return;
+    }
+    bulkDeleteMutation.mutate(Array.from(selectedIds));
+  };
+
+  const isAllSelected = filteredBairros.length > 0 && selectedIds.size === filteredBairros.length;
+  const isSomeSelected = selectedIds.size > 0;
 
   return (
     <Card>
@@ -155,14 +242,67 @@ export function BairrosTab() {
         </Dialog>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar bairro..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9"
-          />
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar bairro..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+          {isSomeSelected && (
+            <div className="flex gap-2 flex-wrap">
+              <Button 
+                variant="outline" 
+                size="sm"
+                onClick={() => handleBulkActivate(true)}
+                disabled={bulkUpdateMutation.isPending}
+                className="text-green-600 border-green-600 hover:bg-green-50"
+              >
+                <Check className="mr-1 h-4 w-4" />
+                Ativar ({selectedIds.size})
+              </Button>
+              <Button 
+                variant="outline" 
+                size="sm"
+                onClick={() => handleBulkActivate(false)}
+                disabled={bulkUpdateMutation.isPending}
+                className="text-orange-600 border-orange-600 hover:bg-orange-50"
+              >
+                <X className="mr-1 h-4 w-4" />
+                Desativar ({selectedIds.size})
+              </Button>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button 
+                    variant="outline" 
+                    size="sm"
+                    disabled={bulkDeleteMutation.isPending}
+                    className="text-destructive border-destructive hover:bg-destructive/10"
+                  >
+                    <Trash2 className="mr-1 h-4 w-4" />
+                    Deletar ({selectedIds.size})
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Tem certeza que deseja deletar {selectedIds.size} bairro(s)? Esta ação não pode ser desfeita.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                    <AlertDialogAction onClick={handleBulkDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                      Deletar
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </div>
+          )}
         </div>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
@@ -174,14 +314,28 @@ export function BairrosTab() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-[50px]">
+                  <Checkbox
+                    checked={isAllSelected}
+                    onCheckedChange={toggleSelectAll}
+                    aria-label="Selecionar todos"
+                  />
+                </TableHead>
                 <TableHead>Nome</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="w-[80px]">Ações</TableHead>
+                <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filteredBairros.map((bairro) => (
-                <TableRow key={bairro.id}>
+                <TableRow key={bairro.id} className={selectedIds.has(bairro.id) ? 'bg-muted/50' : ''}>
+                  <TableCell>
+                    <Checkbox
+                      checked={selectedIds.has(bairro.id)}
+                      onCheckedChange={() => toggleSelect(bairro.id)}
+                      aria-label={`Selecionar ${bairro.nome}`}
+                    />
+                  </TableCell>
                   <TableCell className="font-medium">{bairro.nome}</TableCell>
                   <TableCell>
                     <span className={bairro.ativo ? 'text-green-600' : 'text-muted-foreground'}>
@@ -189,9 +343,35 @@ export function BairrosTab() {
                     </span>
                   </TableCell>
                   <TableCell>
-                    <Button variant="ghost" size="icon" onClick={() => handleEdit(bairro)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="icon" onClick={() => handleEdit(bairro)}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Tem certeza que deseja deletar o bairro "{bairro.nome}"? Esta ação não pode ser desfeita.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                            <AlertDialogAction 
+                              onClick={() => deleteMutation.mutate(bairro.id)}
+                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            >
+                              Deletar
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
