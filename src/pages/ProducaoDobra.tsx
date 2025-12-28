@@ -19,6 +19,7 @@ export default function ProducaoDobra() {
   const queryClient = useQueryClient();
   const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [modeloId, setModeloId] = useState('');
+  const [loteId, setLoteId] = useState('');
   const [quantidade, setQuantidade] = useState('');
   const [observacoes, setObservacoes] = useState('');
 
@@ -35,6 +36,19 @@ export default function ProducaoDobra() {
     },
   });
 
+  const { data: lotes } = useQuery({
+    queryKey: ['lotes-abertos'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lotes')
+        .select('*')
+        .eq('status', 'aberto')
+        .order('numero', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const { data: producoes, isLoading: loadingProducoes } = useQuery({
     queryKey: ['producao-dobra', user?.id],
     queryFn: async () => {
@@ -42,7 +56,8 @@ export default function ProducaoDobra() {
         .from('producao_dobra')
         .select(`
           *,
-          modelo:modelos_avental(nome, valor_dobra)
+          modelo:modelos_avental(nome, valor_dobra),
+          lote:lotes(numero)
         `)
         .eq('funcionaria_id', user?.id)
         .order('data', { ascending: false })
@@ -54,10 +69,11 @@ export default function ProducaoDobra() {
   });
 
   const mutation = useMutation({
-    mutationFn: async (values: { data: string; modelo_id: string; quantidade: number; observacoes: string }) => {
+    mutationFn: async (values: { data: string; modelo_id: string; lote_id: string | null; quantidade: number; observacoes: string }) => {
       const { error } = await supabase.from('producao_dobra').insert({
         funcionaria_id: user?.id,
         modelo_id: values.modelo_id,
+        lote_id: values.lote_id || null,
         data: values.data,
         quantidade: values.quantidade,
         observacoes: values.observacoes || null,
@@ -69,6 +85,7 @@ export default function ProducaoDobra() {
       toast.success('Produção registrada com sucesso!');
       queryClient.invalidateQueries({ queryKey: ['producao-dobra'] });
       setModeloId('');
+      setLoteId('');
       setQuantidade('');
       setObservacoes('');
     },
@@ -86,6 +103,7 @@ export default function ProducaoDobra() {
     mutation.mutate({
       data,
       modelo_id: modeloId,
+      lote_id: loteId || null,
       quantidade: parseInt(quantidade),
       observacoes,
     });
@@ -134,6 +152,23 @@ export default function ProducaoDobra() {
                   />
                 </div>
                 <div className="space-y-2">
+                  <Label htmlFor="lote">Lote</Label>
+                  <Select value={loteId} onValueChange={setLoteId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecione o lote" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {lotes?.map((lote) => (
+                        <SelectItem key={lote.id} value={lote.id}>
+                          Lote {lote.numero.toString().padStart(3, '0')}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
                   <Label htmlFor="modelo">Modelo *</Label>
                   <Select value={modeloId} onValueChange={setModeloId}>
                     <SelectTrigger>
@@ -148,18 +183,18 @@ export default function ProducaoDobra() {
                     </SelectContent>
                   </Select>
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="quantidade">Quantidade *</Label>
-                <Input
-                  id="quantidade"
-                  type="number"
-                  min="1"
-                  value={quantidade}
-                  onChange={(e) => setQuantidade(e.target.value)}
-                  placeholder="0"
-                  required
-                />
+                <div className="space-y-2">
+                  <Label htmlFor="quantidade">Quantidade *</Label>
+                  <Input
+                    id="quantidade"
+                    type="number"
+                    min="1"
+                    value={quantidade}
+                    onChange={(e) => setQuantidade(e.target.value)}
+                    placeholder="0"
+                    required
+                  />
+                </div>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="observacoes">Observações</Label>
@@ -206,6 +241,7 @@ export default function ProducaoDobra() {
                       <p className="font-medium">{prod.modelo?.nome}</p>
                       <p className="text-sm text-muted-foreground">
                         {format(new Date(prod.data), 'dd/MM/yyyy')}
+                        {prod.lote && ` • Lote ${prod.lote.numero.toString().padStart(3, '0')}`}
                       </p>
                     </div>
                     <div className="text-right">

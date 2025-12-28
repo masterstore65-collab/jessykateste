@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { Loader2, Plus, Truck } from 'lucide-react';
+import { Loader2, Plus, Truck, Package2 } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function ControleMaterial() {
@@ -19,9 +19,11 @@ export default function ControleMaterial() {
   const queryClient = useQueryClient();
   const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [bairroId, setBairroId] = useState('');
+  const [loteId, setLoteId] = useState('');
   const [quantidadeEntregue, setQuantidadeEntregue] = useState('');
   const [quantidadeRecolhida, setQuantidadeRecolhida] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [novoLoteDesc, setNovoLoteDesc] = useState('');
 
   const { data: bairros } = useQuery({
     queryKey: ['bairros'],
@@ -36,6 +38,18 @@ export default function ControleMaterial() {
     },
   });
 
+  const { data: lotes, refetch: refetchLotes } = useQuery({
+    queryKey: ['lotes'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lotes')
+        .select('*')
+        .order('numero', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
   const { data: registros, isLoading: loadingRegistros } = useQuery({
     queryKey: ['controle-material'],
     queryFn: async () => {
@@ -43,7 +57,8 @@ export default function ControleMaterial() {
         .from('controle_material')
         .select(`
           *,
-          bairro:bairros(nome)
+          bairro:bairros(nome),
+          lote:lotes(numero)
         `)
         .order('data', { ascending: false })
         .limit(20);
@@ -52,16 +67,38 @@ export default function ControleMaterial() {
     },
   });
 
+  const criarLoteMutation = useMutation({
+    mutationFn: async (descricao: string) => {
+      const { data, error } = await supabase.from('lotes').insert({
+        descricao: descricao || null,
+        created_by: user?.id,
+      }).select().single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (data) => {
+      toast.success(`Lote ${data.numero.toString().padStart(3, '0')} criado!`);
+      refetchLotes();
+      setLoteId(data.id);
+      setNovoLoteDesc('');
+    },
+    onError: (error) => {
+      toast.error('Erro ao criar lote: ' + error.message);
+    },
+  });
+
   const mutation = useMutation({
     mutationFn: async (values: {
       data: string;
       bairro_id: string;
+      lote_id: string | null;
       quantidade_entregue: number;
       quantidade_recolhida: number;
       observacoes: string;
     }) => {
       const { error } = await supabase.from('controle_material').insert({
         bairro_id: values.bairro_id,
+        lote_id: values.lote_id || null,
         data: values.data,
         quantidade_entregue: values.quantidade_entregue,
         quantidade_recolhida: values.quantidade_recolhida,
@@ -75,6 +112,7 @@ export default function ControleMaterial() {
       toast.success('Registro salvo com sucesso!');
       queryClient.invalidateQueries({ queryKey: ['controle-material'] });
       setBairroId('');
+      setLoteId('');
       setQuantidadeEntregue('');
       setQuantidadeRecolhida('');
       setObservacoes('');
@@ -93,6 +131,7 @@ export default function ControleMaterial() {
     mutation.mutate({
       data,
       bairro_id: bairroId,
+      lote_id: loteId || null,
       quantidade_entregue: parseInt(quantidadeEntregue) || 0,
       quantidade_recolhida: parseInt(quantidadeRecolhida) || 0,
       observacoes,
@@ -121,11 +160,40 @@ export default function ControleMaterial() {
       <PageHeader title="Controle Material" subtitle="Entrega e recolhimento" />
       
       <main className="container py-6 space-y-6">
+        {/* Criar novo lote */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Package2 className="h-5 w-5" />
+              Criar Novo Lote
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex gap-2">
+              <Input
+                placeholder="Descrição do lote (opcional)"
+                value={novoLoteDesc}
+                onChange={(e) => setNovoLoteDesc(e.target.value)}
+              />
+              <Button 
+                onClick={() => criarLoteMutation.mutate(novoLoteDesc)}
+                disabled={criarLoteMutation.isPending}
+              >
+                {criarLoteMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  'Criar Lote'
+                )}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Plus className="h-5 w-5" />
-              Novo Registro
+              Registrar Material
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -142,20 +210,35 @@ export default function ControleMaterial() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="bairro">Bairro *</Label>
-                  <Select value={bairroId} onValueChange={setBairroId}>
+                  <Label htmlFor="lote">Lote</Label>
+                  <Select value={loteId} onValueChange={setLoteId}>
                     <SelectTrigger>
-                      <SelectValue placeholder="Selecione o bairro" />
+                      <SelectValue placeholder="Selecione o lote" />
                     </SelectTrigger>
                     <SelectContent>
-                      {bairros?.map((bairro) => (
-                        <SelectItem key={bairro.id} value={bairro.id}>
-                          {bairro.nome}
+                      {lotes?.map((lote) => (
+                        <SelectItem key={lote.id} value={lote.id}>
+                          Lote {lote.numero.toString().padStart(3, '0')} {lote.descricao ? `- ${lote.descricao}` : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bairro">Bairro *</Label>
+                <Select value={bairroId} onValueChange={setBairroId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o bairro" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bairros?.map((bairro) => (
+                      <SelectItem key={bairro.id} value={bairro.id}>
+                        {bairro.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -226,6 +309,7 @@ export default function ControleMaterial() {
                       <p className="font-medium">{reg.bairro?.nome}</p>
                       <p className="text-sm text-muted-foreground">
                         {format(new Date(reg.data), 'dd/MM/yyyy')}
+                        {reg.lote && ` • Lote ${reg.lote.numero.toString().padStart(3, '0')}`}
                       </p>
                     </div>
                     <div className="text-right text-sm">

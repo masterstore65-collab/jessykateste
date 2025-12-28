@@ -46,6 +46,7 @@ export type Database = {
           data: string
           encarregada_id: string | null
           id: string
+          lote_id: string | null
           observacoes: string | null
           quantidade_entregue: number
           quantidade_recolhida: number
@@ -58,6 +59,7 @@ export type Database = {
           data?: string
           encarregada_id?: string | null
           id?: string
+          lote_id?: string | null
           observacoes?: string | null
           quantidade_entregue?: number
           quantidade_recolhida?: number
@@ -70,6 +72,7 @@ export type Database = {
           data?: string
           encarregada_id?: string | null
           id?: string
+          lote_id?: string | null
           observacoes?: string | null
           quantidade_entregue?: number
           quantidade_recolhida?: number
@@ -81,6 +84,13 @@ export type Database = {
             columns: ["bairro_id"]
             isOneToOne: false
             referencedRelation: "bairros"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "controle_material_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "lotes"
             referencedColumns: ["id"]
           },
         ]
@@ -136,6 +146,39 @@ export type Database = {
           tabela?: string
           valor_anterior?: string | null
           valor_novo?: string | null
+        }
+        Relationships: []
+      }
+      lotes: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          data_criacao: string
+          descricao: string | null
+          id: string
+          numero: number
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          data_criacao?: string
+          descricao?: string | null
+          id?: string
+          numero?: number
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          data_criacao?: string
+          descricao?: string | null
+          id?: string
+          numero?: number
+          status?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -271,6 +314,7 @@ export type Database = {
           created_by: string | null
           data: string
           id: string
+          lote_id: string | null
           modelo_id: string
           observacoes: string | null
           quantidade: number
@@ -282,6 +326,7 @@ export type Database = {
           created_by?: string | null
           data?: string
           id?: string
+          lote_id?: string | null
           modelo_id: string
           observacoes?: string | null
           quantidade: number
@@ -293,12 +338,20 @@ export type Database = {
           created_by?: string | null
           data?: string
           id?: string
+          lote_id?: string | null
           modelo_id?: string
           observacoes?: string | null
           quantidade?: number
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "producao_costura_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "lotes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "producao_costura_modelo_id_fkey"
             columns: ["modelo_id"]
@@ -315,6 +368,7 @@ export type Database = {
           data: string
           funcionaria_id: string
           id: string
+          lote_id: string | null
           modelo_id: string
           observacoes: string | null
           quantidade: number
@@ -326,6 +380,7 @@ export type Database = {
           data?: string
           funcionaria_id: string
           id?: string
+          lote_id?: string | null
           modelo_id: string
           observacoes?: string | null
           quantidade: number
@@ -337,12 +392,20 @@ export type Database = {
           data?: string
           funcionaria_id?: string
           id?: string
+          lote_id?: string | null
           modelo_id?: string
           observacoes?: string | null
           quantidade?: number
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "producao_dobra_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "lotes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "producao_dobra_modelo_id_fkey"
             columns: ["modelo_id"]
@@ -354,6 +417,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          codigo: string | null
           created_at: string
           id: string
           nome: string
@@ -362,6 +426,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          codigo?: string | null
           created_at?: string
           id: string
           nome: string
@@ -370,6 +435,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          codigo?: string | null
           created_at?: string
           id?: string
           nome?: string
