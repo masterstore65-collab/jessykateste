@@ -445,6 +445,7 @@ export type Database = {
         Row: {
           codigo: string | null
           created_at: string
+          endereco: string | null
           id: string
           nome: string
           pix_chave: string | null
@@ -454,6 +455,7 @@ export type Database = {
         Insert: {
           codigo?: string | null
           created_at?: string
+          endereco?: string | null
           id: string
           nome: string
           pix_chave?: string | null
@@ -463,6 +465,7 @@ export type Database = {
         Update: {
           codigo?: string | null
           created_at?: string
+          endereco?: string | null
           id?: string
           nome?: string
           pix_chave?: string | null
