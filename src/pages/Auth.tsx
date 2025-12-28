@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, Scissors } from 'lucide-react';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
@@ -19,6 +20,9 @@ export default function Auth() {
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupNome, setSignupNome] = useState('');
+  const [signupCodigo, setSignupCodigo] = useState('');
+  const [signupTelefone, setSignupTelefone] = useState('');
+  const [signupEndereco, setSignupEndereco] = useState('');
 
   if (loading) {
     return (
@@ -55,7 +59,7 @@ export default function Auth() {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!signupEmail || !signupPassword || !signupNome) {
-      toast({ title: 'Preencha todos os campos', variant: 'destructive' });
+      toast({ title: 'Preencha todos os campos obrigatórios', variant: 'destructive' });
       return;
     }
     if (signupPassword.length < 6) {
@@ -63,7 +67,11 @@ export default function Auth() {
       return;
     }
     setIsLoading(true);
-    const { error } = await signUp(signupEmail, signupPassword, signupNome);
+    const { error } = await signUp(signupEmail, signupPassword, signupNome, {
+      codigo: signupCodigo || null,
+      telefone: signupTelefone || null,
+      endereco: signupEndereco || null,
+    });
     setIsLoading(false);
     if (error) {
       toast({ 
@@ -128,7 +136,7 @@ export default function Auth() {
             <TabsContent value="signup">
               <form onSubmit={handleSignup} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="signup-nome">Nome completo</Label>
+                  <Label htmlFor="signup-nome">Nome completo *</Label>
                   <Input
                     id="signup-nome"
                     type="text"
@@ -138,8 +146,38 @@ export default function Auth() {
                     required
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="signup-codigo">Código</Label>
+                    <Input
+                      id="signup-codigo"
+                      type="text"
+                      placeholder="Seu código"
+                      value={signupCodigo}
+                      onChange={(e) => setSignupCodigo(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="signup-telefone">Telefone</Label>
+                    <Input
+                      id="signup-telefone"
+                      type="tel"
+                      placeholder="(00) 00000-0000"
+                      value={signupTelefone}
+                      onChange={(e) => setSignupTelefone(e.target.value)}
+                    />
+                  </div>
+                </div>
                 <div className="space-y-2">
-                  <Label htmlFor="signup-email">Email</Label>
+                  <Label htmlFor="signup-endereco">Endereço</Label>
+                  <AddressAutocomplete
+                    value={signupEndereco}
+                    onChange={setSignupEndereco}
+                    placeholder="Digite seu endereço..."
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="signup-email">Email *</Label>
                   <Input
                     id="signup-email"
                     type="email"
@@ -150,7 +188,7 @@ export default function Auth() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="signup-password">Senha</Label>
+                  <Label htmlFor="signup-password">Senha *</Label>
                   <Input
                     id="signup-password"
                     type="password"
