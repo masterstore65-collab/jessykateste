@@ -44,7 +44,8 @@ export default function ControleMaterial() {
       const { data, error } = await supabase
         .from('lotes')
         .select('*')
-        .order('numero', { ascending: false });
+        .order('ano', { ascending: false })
+        .order('semana', { ascending: false });
       if (error) throw error;
       return data;
     },
@@ -58,7 +59,7 @@ export default function ControleMaterial() {
         .select(`
           *,
           bairro:bairros(nome),
-          lote:lotes(numero)
+          lote:lotes(numero, semana, ano)
         `)
         .order('data', { ascending: false })
         .limit(20);
@@ -77,7 +78,7 @@ export default function ControleMaterial() {
       return data;
     },
     onSuccess: (data) => {
-      toast.success(`Lote ${data.numero.toString().padStart(3, '0')} criado!`);
+      toast.success(`Semana ${data.semana}/${data.ano} criada!`);
       refetchLotes();
       setLoteId(data.id);
       setNovoLoteDesc('');
@@ -160,20 +161,21 @@ export default function ControleMaterial() {
       <PageHeader title="Controle Material" subtitle="Entrega e recolhimento" />
       
       <main className="container py-6 space-y-6">
-        {/* Criar novo lote */}
+        {/* Criar novo lote semanal */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Package2 className="h-5 w-5" />
-              Criar Novo Lote
+              Criar Lote da Semana Atual
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex gap-2">
               <Input
-                placeholder="Descrição do lote (opcional)"
+                placeholder="Descrição (opcional)"
                 value={novoLoteDesc}
                 onChange={(e) => setNovoLoteDesc(e.target.value)}
+                className="flex-1"
               />
               <Button 
                 onClick={() => criarLoteMutation.mutate(novoLoteDesc)}
@@ -182,10 +184,13 @@ export default function ControleMaterial() {
                 {criarLoteMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  'Criar Lote'
+                  'Criar Semana'
                 )}
               </Button>
             </div>
+            <p className="text-sm text-muted-foreground mt-2">
+              Cria um lote para a semana {new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} do ano atual
+            </p>
           </CardContent>
         </Card>
 
@@ -218,7 +223,7 @@ export default function ControleMaterial() {
                     <SelectContent>
                       {lotes?.map((lote) => (
                         <SelectItem key={lote.id} value={lote.id}>
-                          Lote {lote.numero.toString().padStart(3, '0')} {lote.descricao ? `- ${lote.descricao}` : ''}
+                          Semana {lote.semana}/{lote.ano} {lote.descricao ? `- ${lote.descricao}` : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -309,7 +314,7 @@ export default function ControleMaterial() {
                       <p className="font-medium">{reg.bairro?.nome}</p>
                       <p className="text-sm text-muted-foreground">
                         {format(new Date(reg.data), 'dd/MM/yyyy')}
-                        {reg.lote && ` • Lote ${reg.lote.numero.toString().padStart(3, '0')}`}
+                        {reg.lote && ` • Sem ${reg.lote.semana}/${reg.lote.ano}`}
                       </p>
                     </div>
                     <div className="text-right text-sm">
