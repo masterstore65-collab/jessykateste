@@ -7,6 +7,14 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
+import ProducaoCostura from "./pages/ProducaoCostura";
+import ProducaoDobra from "./pages/ProducaoDobra";
+import ControleMaterial from "./pages/ControleMaterial";
+import Perdas from "./pages/Perdas";
+import Pagamentos from "./pages/Pagamentos";
+import Relatorios from "./pages/Relatorios";
+import Equipes from "./pages/Equipes";
+import Cadastros from "./pages/Cadastros";
 
 const queryClient = new QueryClient();
 
@@ -20,7 +28,14 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
+            <Route path="/producao/costura" element={<ProducaoCostura />} />
+            <Route path="/producao/dobra" element={<ProducaoDobra />} />
+            <Route path="/material" element={<ControleMaterial />} />
+            <Route path="/perdas" element={<Perdas />} />
+            <Route path="/pagamentos" element={<Pagamentos />} />
+            <Route path="/relatorios" element={<Relatorios />} />
+            <Route path="/equipes" element={<Equipes />} />
+            <Route path="/cadastros" element={<Cadastros />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>

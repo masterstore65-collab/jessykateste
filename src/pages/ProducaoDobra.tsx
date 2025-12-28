@@ -1,0 +1,226 @@
+import { useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { PageHeader } from '@/components/PageHeader';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
+import { Loader2, Plus, Package } from 'lucide-react';
+import { format } from 'date-fns';
+
+export default function ProducaoDobra() {
+  const { user, role, loading: authLoading } = useAuth();
+  const queryClient = useQueryClient();
+  const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [modeloId, setModeloId] = useState('');
+  const [quantidade, setQuantidade] = useState('');
+  const [observacoes, setObservacoes] = useState('');
+
+  const { data: modelos } = useQuery({
+    queryKey: ['modelos-avental'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('modelos_avental')
+        .select('*')
+        .eq('ativo', true)
+        .order('nome');
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: producoes, isLoading: loadingProducoes } = useQuery({
+    queryKey: ['producao-dobra', user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('producao_dobra')
+        .select(`
+          *,
+          modelo:modelos_avental(nome, valor_dobra)
+        `)
+        .eq('funcionaria_id', user?.id)
+        .order('data', { ascending: false })
+        .limit(10);
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user,
+  });
+
+  const mutation = useMutation({
+    mutationFn: async (values: { data: string; modelo_id: string; quantidade: number; observacoes: string }) => {
+      const { error } = await supabase.from('producao_dobra').insert({
+        funcionaria_id: user?.id,
+        modelo_id: values.modelo_id,
+        data: values.data,
+        quantidade: values.quantidade,
+        observacoes: values.observacoes || null,
+        created_by: user?.id,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Produção registrada com sucesso!');
+      queryClient.invalidateQueries({ queryKey: ['producao-dobra'] });
+      setModeloId('');
+      setQuantidade('');
+      setObservacoes('');
+    },
+    onError: (error) => {
+      toast.error('Erro ao registrar produção: ' + error.message);
+    },
+  });
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modeloId || !quantidade) {
+      toast.error('Preencha todos os campos obrigatórios');
+      return;
+    }
+    mutation.mutate({
+      data,
+      modelo_id: modeloId,
+      quantidade: parseInt(quantidade),
+      observacoes,
+    });
+  };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  const allowedRoles = ['admin', 'encarregada', 'funcionaria_dobra'];
+  if (role && !allowedRoles.includes(role)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <PageHeader title="Produção Dobra" subtitle="Registrar dobra e embalagem" />
+      
+      <main className="container py-6 space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5" />
+              Novo Registro
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="data">Data *</Label>
+                  <Input
+                    id="data"
+                    type="date"
+                    value={data}
+                    onChange={(e) => setData(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="modelo">Modelo *</Label>
+                  <Select value={modeloId} onValueChange={setModeloId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Selecione o modelo" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {modelos?.map((modelo) => (
+                        <SelectItem key={modelo.id} value={modelo.id}>
+                          {modelo.nome} (R$ {modelo.valor_dobra.toFixed(2)})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="quantidade">Quantidade *</Label>
+                <Input
+                  id="quantidade"
+                  type="number"
+                  min="1"
+                  value={quantidade}
+                  onChange={(e) => setQuantidade(e.target.value)}
+                  placeholder="0"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="observacoes">Observações</Label>
+                <Textarea
+                  id="observacoes"
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Opcional"
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={mutation.isPending}>
+                {mutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                ) : (
+                  <Package className="h-4 w-4 mr-2" />
+                )}
+                Registrar Dobra
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Últimos Registros</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {loadingProducoes ? (
+              <div className="flex justify-center py-4">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : producoes?.length === 0 ? (
+              <p className="text-center text-muted-foreground py-4">
+                Nenhum registro encontrado
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {producoes?.map((prod) => (
+                  <div
+                    key={prod.id}
+                    className="flex items-center justify-between rounded-lg border p-3"
+                  >
+                    <div>
+                      <p className="font-medium">{prod.modelo?.nome}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {format(new Date(prod.data), 'dd/MM/yyyy')}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-semibold">{prod.quantidade} un</p>
+                      <p className="text-sm text-success">
+                        R$ {(prod.quantidade * (prod.modelo?.valor_dobra || 0)).toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </main>
+    </div>
+  );
+}
