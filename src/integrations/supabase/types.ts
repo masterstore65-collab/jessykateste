@@ -151,32 +151,38 @@ export type Database = {
       }
       lotes: {
         Row: {
+          ano: number
           created_at: string
           created_by: string | null
           data_criacao: string
           descricao: string | null
           id: string
           numero: number
+          semana: number
           status: string
           updated_at: string
         }
         Insert: {
+          ano?: number
           created_at?: string
           created_by?: string | null
           data_criacao?: string
           descricao?: string | null
           id?: string
           numero?: number
+          semana?: number
           status?: string
           updated_at?: string
         }
         Update: {
+          ano?: number
           created_at?: string
           created_by?: string | null
           data_criacao?: string
           descricao?: string | null
           id?: string
           numero?: number
+          semana?: number
           status?: string
           updated_at?: string
         }
