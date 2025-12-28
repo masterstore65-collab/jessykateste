@@ -6,16 +6,18 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, Package, Search } from 'lucide-react';
+import { Plus, Pencil, Package, Search, Check, X } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Modelo = Tables<'modelos_avental'>;
 
 export function ModelosTab() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingModelo, setEditingModelo] = useState<Modelo | null>(null);
@@ -100,6 +102,22 @@ export function ModelosTab() {
     onError: () => toast.error('Erro ao atualizar modelo'),
   });
 
+  const bulkUpdateMutation = useMutation({
+    mutationFn: async ({ ids, ativo }: { ids: string[]; ativo: boolean }) => {
+      const { error } = await supabase
+        .from('modelos_avental')
+        .update({ ativo })
+        .in('id', ids);
+      if (error) throw error;
+    },
+    onSuccess: (_, { ativo }) => {
+      queryClient.invalidateQueries({ queryKey: ['modelos'] });
+      toast.success(`${selectedIds.size} modelo(s) ${ativo ? 'ativado(s)' : 'desativado(s)'}!`);
+      setSelectedIds(new Set());
+    },
+    onError: () => toast.error('Erro ao atualizar modelos'),
+  });
+
   const resetForm = () => {
     setFormData({ 
       nome: '', 
@@ -142,6 +160,35 @@ export function ModelosTab() {
       createMutation.mutate(formData);
     }
   };
+
+  const toggleSelect = (id: string) => {
+    const newSelected = new Set(selectedIds);
+    if (newSelected.has(id)) {
+      newSelected.delete(id);
+    } else {
+      newSelected.add(id);
+    }
+    setSelectedIds(newSelected);
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredModelos.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredModelos.map(m => m.id)));
+    }
+  };
+
+  const handleBulkActivate = (ativo: boolean) => {
+    if (selectedIds.size === 0) {
+      toast.error('Selecione pelo menos um modelo');
+      return;
+    }
+    bulkUpdateMutation.mutate({ ids: Array.from(selectedIds), ativo });
+  };
+
+  const isAllSelected = filteredModelos.length > 0 && selectedIds.size === filteredModelos.length;
+  const isSomeSelected = selectedIds.size > 0;
 
   return (
     <Card>
@@ -270,14 +317,40 @@ export function ModelosTab() {
         </Dialog>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar modelo por nome ou gramatura..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-9"
-          />
+        <div className="flex flex-col sm:flex-row gap-4">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Buscar modelo por nome ou gramatura..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+          {isSomeSelected && (
+            <div className="flex gap-2">
+              <Button 
+                variant="outline" 
+                size="sm"
+                onClick={() => handleBulkActivate(true)}
+                disabled={bulkUpdateMutation.isPending}
+                className="text-green-600 border-green-600 hover:bg-green-50"
+              >
+                <Check className="mr-1 h-4 w-4" />
+                Ativar ({selectedIds.size})
+              </Button>
+              <Button 
+                variant="outline" 
+                size="sm"
+                onClick={() => handleBulkActivate(false)}
+                disabled={bulkUpdateMutation.isPending}
+                className="text-destructive border-destructive hover:bg-destructive/10"
+              >
+                <X className="mr-1 h-4 w-4" />
+                Desativar ({selectedIds.size})
+              </Button>
+            </div>
+          )}
         </div>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
@@ -290,6 +363,13 @@ export function ModelosTab() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-[50px]">
+                    <Checkbox
+                      checked={isAllSelected}
+                      onCheckedChange={toggleSelectAll}
+                      aria-label="Selecionar todos"
+                    />
+                  </TableHead>
                   <TableHead>Modelo</TableHead>
                   <TableHead className="text-center">Gram.</TableHead>
                   <TableHead className="text-right">Costura</TableHead>
@@ -302,7 +382,14 @@ export function ModelosTab() {
               </TableHeader>
               <TableBody>
                 {filteredModelos.map((modelo) => (
-                  <TableRow key={modelo.id}>
+                  <TableRow key={modelo.id} className={selectedIds.has(modelo.id) ? 'bg-muted/50' : ''}>
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedIds.has(modelo.id)}
+                        onCheckedChange={() => toggleSelect(modelo.id)}
+                        aria-label={`Selecionar ${modelo.nome}`}
+                      />
+                    </TableCell>
                     <TableCell className="font-medium">{modelo.nome}</TableCell>
                     <TableCell className="text-center">{modelo.gramatura || '-'}</TableCell>
                     <TableCell className="text-right">
