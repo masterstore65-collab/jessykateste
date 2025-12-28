@@ -11,20 +11,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Truck, Plus, Package, MapPin, User, Calendar } from 'lucide-react';
+import { Loader2, Truck, Plus, Package, MapPin, User, Calendar, ArrowDown, ArrowUp } from 'lucide-react';
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+
+type TipoOperacao = 'entrega' | 'retirada';
 
 export default function ColetaMotorista() {
   const { user, role, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [tipoOperacao, setTipoOperacao] = useState<TipoOperacao>('retirada');
   const [formData, setFormData] = useState({
     funcionario_id: '',
     bairro_id: '',
-    quantidade_recolhida: '',
+    quantidade: '',
     observacoes: '',
   });
 
@@ -63,9 +68,9 @@ export default function ColetaMotorista() {
     },
   });
 
-  // Buscar coletas do motorista
-  const { data: coletas, isLoading } = useQuery({
-    queryKey: ['coletas-motorista', user?.id],
+  // Buscar registros do motorista
+  const { data: registros, isLoading } = useQuery({
+    queryKey: ['registros-motorista', user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('controle_material')
@@ -78,17 +83,17 @@ export default function ColetaMotorista() {
       const { data: bairrosData } = await supabase.from('bairros').select('*');
       const { data: profiles } = await supabase.from('profiles').select('*');
 
-      return data.map(coleta => ({
-        ...coleta,
-        bairro: bairrosData?.find(b => b.id === coleta.bairro_id),
-        encarregada: profiles?.find(p => p.id === coleta.encarregada_id),
+      return data.map(registro => ({
+        ...registro,
+        bairro: bairrosData?.find(b => b.id === registro.bairro_id),
+        funcionario: profiles?.find(p => p.id === registro.encarregada_id),
       }));
     },
     enabled: !!user?.id,
   });
 
-  const registrarColetaMutation = useMutation({
-    mutationFn: async (data: typeof formData) => {
+  const registrarOperacaoMutation = useMutation({
+    mutationFn: async (data: typeof formData & { tipo: TipoOperacao }) => {
       // Buscar bairro_id do funcionário se não selecionado
       let bairroId = data.bairro_id;
       
@@ -105,14 +110,16 @@ export default function ColetaMotorista() {
         throw new Error('Selecione um bairro ou um funcionário com bairro cadastrado');
       }
 
+      const quantidade = parseInt(data.quantidade) || 0;
+      
       const { error } = await supabase
         .from('controle_material')
         .insert({
           bairro_id: bairroId,
           encarregada_id: data.funcionario_id || null,
           motorista_id: user?.id,
-          quantidade_recolhida: parseInt(data.quantidade_recolhida) || 0,
-          quantidade_entregue: 0,
+          quantidade_recolhida: data.tipo === 'retirada' ? quantidade : 0,
+          quantidade_entregue: data.tipo === 'entrega' ? quantidade : 0,
           observacoes: data.observacoes || null,
           data: new Date().toISOString().split('T')[0],
         } as any);
@@ -120,13 +127,13 @@ export default function ColetaMotorista() {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['coletas-motorista'] });
+      queryClient.invalidateQueries({ queryKey: ['registros-motorista'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
-      toast.success('Coleta registrada com sucesso!');
+      toast.success(tipoOperacao === 'entrega' ? 'Entrega registrada!' : 'Retirada registrada!');
       resetForm();
     },
     onError: (error: any) => {
-      toast.error(error.message || 'Erro ao registrar coleta');
+      toast.error(error.message || 'Erro ao registrar operação');
     },
   });
 
@@ -134,7 +141,7 @@ export default function ColetaMotorista() {
     setFormData({
       funcionario_id: '',
       bairro_id: '',
-      quantidade_recolhida: '',
+      quantidade: '',
       observacoes: '',
     });
     setIsDialogOpen(false);
@@ -142,15 +149,15 @@ export default function ColetaMotorista() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.quantidade_recolhida || parseInt(formData.quantidade_recolhida) <= 0) {
-      toast.error('Informe a quantidade recolhida');
+    if (!formData.quantidade || parseInt(formData.quantidade) <= 0) {
+      toast.error('Informe a quantidade');
       return;
     }
     if (!formData.bairro_id && !formData.funcionario_id) {
       toast.error('Selecione um bairro ou funcionário');
       return;
     }
-    registrarColetaMutation.mutate(formData);
+    registrarOperacaoMutation.mutate({ ...formData, tipo: tipoOperacao });
   };
 
   // Atualizar bairro automaticamente quando selecionar funcionário
@@ -162,6 +169,18 @@ export default function ColetaMotorista() {
       setFormData(prev => ({ ...prev, bairro_id: (funcionario as any).bairro_id }));
     }
   };
+
+  const openDialog = (tipo: TipoOperacao) => {
+    setTipoOperacao(tipo);
+    setIsDialogOpen(true);
+  };
+
+  // Calcular totais do dia
+  const hoje = new Date().toISOString().split('T')[0];
+  const registrosHoje = registros?.filter(r => r.data === hoje) || [];
+  const totalEntregueHoje = registrosHoje.reduce((sum, r) => sum + r.quantidade_entregue, 0);
+  const totalRetiradoHoje = registrosHoje.reduce((sum, r) => sum + r.quantidade_recolhida, 0);
+  const bairrosVisitadosHoje = new Set(registrosHoje.map(r => r.bairro_id)).size;
 
   if (authLoading) {
     return (
@@ -182,23 +201,36 @@ export default function ColetaMotorista() {
 
   return (
     <div className="min-h-screen bg-background">
-      <PageHeader title="Coleta de Material" subtitle="Registrar retiradas" />
+      <PageHeader title="Controle de Material" subtitle="Entregas e retiradas" />
 
       <main className="container py-6 space-y-6">
         {/* Resumo */}
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Package className="h-4 w-4 text-primary" />
-                Total Coletado Hoje
+                <ArrowDown className="h-4 w-4 text-green-600" />
+                Entregue Hoje
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-3xl font-bold">
-                {coletas?.filter(c => c.data === new Date().toISOString().split('T')[0])
-                  .reduce((sum, c) => sum + c.quantidade_recolhida, 0)
-                  .toLocaleString() || 0}
+              <p className="text-3xl font-bold text-green-600">
+                {totalEntregueHoje.toLocaleString()}
+              </p>
+              <p className="text-sm text-muted-foreground">unidades</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <ArrowUp className="h-4 w-4 text-blue-600" />
+                Retirado Hoje
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold text-blue-600">
+                {totalRetiradoHoje.toLocaleString()}
               </p>
               <p className="text-sm text-muted-foreground">unidades</p>
             </CardContent>
@@ -208,12 +240,12 @@ export default function ColetaMotorista() {
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Truck className="h-4 w-4 text-primary" />
-                Coletas Hoje
+                Operações Hoje
               </CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold">
-                {coletas?.filter(c => c.data === new Date().toISOString().split('T')[0]).length || 0}
+                {registrosHoje.length}
               </p>
               <p className="text-sm text-muted-foreground">registros</p>
             </CardContent>
@@ -228,117 +260,145 @@ export default function ColetaMotorista() {
             </CardHeader>
             <CardContent>
               <p className="text-3xl font-bold">
-                {new Set(coletas?.filter(c => c.data === new Date().toISOString().split('T')[0]).map(c => c.bairro_id)).size || 0}
+                {bairrosVisitadosHoje}
               </p>
               <p className="text-sm text-muted-foreground">hoje</p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Registrar nova coleta */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="flex items-center gap-2">
-              <Truck className="h-5 w-5" />
-              Registrar Coleta
-            </CardTitle>
-            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-              <DialogTrigger asChild>
-                <Button>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Nova Coleta
+        {/* Ações rápidas */}
+        <div className="flex gap-3 flex-wrap">
+          <Button onClick={() => openDialog('entrega')} className="bg-green-600 hover:bg-green-700">
+            <ArrowDown className="h-4 w-4 mr-2" />
+            Registrar Entrega
+          </Button>
+          <Button onClick={() => openDialog('retirada')} variant="default">
+            <ArrowUp className="h-4 w-4 mr-2" />
+            Registrar Retirada
+          </Button>
+        </div>
+
+        {/* Dialog para registrar operação */}
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                {tipoOperacao === 'entrega' ? (
+                  <>
+                    <ArrowDown className="h-5 w-5 text-green-600" />
+                    Registrar Entrega de Material
+                  </>
+                ) : (
+                  <>
+                    <ArrowUp className="h-5 w-5 text-blue-600" />
+                    Registrar Retirada de Material
+                  </>
+                )}
+              </DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="funcionario">
+                  {tipoOperacao === 'entrega' ? 'Para quem está entregando?' : 'De quem está retirando?'}
+                </Label>
+                <Select
+                  value={formData.funcionario_id}
+                  onValueChange={handleFuncionarioChange}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o funcionário" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {funcionarios?.map((func) => (
+                      <SelectItem key={func.id} value={func.id}>
+                        {func.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="bairro">Bairro</Label>
+                <Select
+                  value={formData.bairro_id}
+                  onValueChange={(value) => setFormData({ ...formData, bairro_id: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o bairro" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bairros?.map((bairro) => (
+                      <SelectItem key={bairro.id} value={bairro.id}>
+                        {bairro.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="quantidade">
+                  Quantidade {tipoOperacao === 'entrega' ? 'Entregue' : 'Retirada'}
+                </Label>
+                <Input
+                  id="quantidade"
+                  type="number"
+                  min="1"
+                  value={formData.quantidade}
+                  onChange={(e) => setFormData({ ...formData, quantidade: e.target.value })}
+                  placeholder="Quantidade de peças"
+                  required
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="observacoes">Observações (opcional)</Label>
+                <Textarea
+                  id="observacoes"
+                  value={formData.observacoes}
+                  onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                  placeholder="Alguma observação..."
+                  rows={2}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={resetForm}>
+                  Cancelar
                 </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Registrar Coleta de Material</DialogTitle>
-                </DialogHeader>
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="funcionario">De quem está retirando?</Label>
-                    <Select
-                      value={formData.funcionario_id}
-                      onValueChange={handleFuncionarioChange}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione o funcionário" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {funcionarios?.map((func) => (
-                          <SelectItem key={func.id} value={func.id}>
-                            {func.nome}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <Button 
+                  type="submit" 
+                  disabled={registrarOperacaoMutation.isPending}
+                  className={tipoOperacao === 'entrega' ? 'bg-green-600 hover:bg-green-700' : ''}
+                >
+                  {registrarOperacaoMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : null}
+                  Registrar {tipoOperacao === 'entrega' ? 'Entrega' : 'Retirada'}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="bairro">Bairro</Label>
-                    <Select
-                      value={formData.bairro_id}
-                      onValueChange={(value) => setFormData({ ...formData, bairro_id: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecione o bairro" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {bairros?.map((bairro) => (
-                          <SelectItem key={bairro.id} value={bairro.id}>
-                            {bairro.nome}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="quantidade">Quantidade Recolhida</Label>
-                    <Input
-                      id="quantidade"
-                      type="number"
-                      min="1"
-                      value={formData.quantidade_recolhida}
-                      onChange={(e) => setFormData({ ...formData, quantidade_recolhida: e.target.value })}
-                      placeholder="Quantidade de peças"
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="observacoes">Observações (opcional)</Label>
-                    <Textarea
-                      id="observacoes"
-                      value={formData.observacoes}
-                      onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
-                      placeholder="Alguma observação sobre a coleta..."
-                      rows={2}
-                    />
-                  </div>
-
-                  <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" onClick={resetForm}>
-                      Cancelar
-                    </Button>
-                    <Button type="submit" disabled={registrarColetaMutation.isPending}>
-                      {registrarColetaMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      ) : null}
-                      Registrar Coleta
-                    </Button>
-                  </div>
-                </form>
-              </DialogContent>
-            </Dialog>
+        {/* Histórico */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5" />
+              Histórico de Operações
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {isLoading ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
-            ) : !coletas || coletas.length === 0 ? (
+            ) : !registros || registros.length === 0 ? (
               <p className="text-muted-foreground text-center py-8">
-                Nenhuma coleta registrada ainda.
+                Nenhuma operação registrada ainda.
               </p>
             ) : (
               <div className="border rounded-md overflow-hidden">
@@ -346,6 +406,7 @@ export default function ColetaMotorista() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Data</TableHead>
+                      <TableHead>Tipo</TableHead>
                       <TableHead>Bairro</TableHead>
                       <TableHead>Funcionário</TableHead>
                       <TableHead className="text-right">Quantidade</TableHead>
@@ -353,34 +414,52 @@ export default function ColetaMotorista() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {coletas.map((coleta) => (
-                      <TableRow key={coleta.id}>
-                        <TableCell>
-                          <span className="flex items-center gap-1">
-                            <Calendar className="h-3 w-3 text-muted-foreground" />
-                            {format(new Date(coleta.data), 'dd/MM/yyyy', { locale: ptBR })}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <span className="flex items-center gap-1">
-                            <MapPin className="h-3 w-3 text-muted-foreground" />
-                            {(coleta as any).bairro?.nome || '-'}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <span className="flex items-center gap-1">
-                            <User className="h-3 w-3 text-muted-foreground" />
-                            {(coleta as any).encarregada?.nome || '-'}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right font-semibold">
-                          {coleta.quantidade_recolhida.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="hidden md:table-cell max-w-[200px] truncate">
-                          {coleta.observacoes || '-'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {registros.map((registro) => {
+                      const isEntrega = registro.quantidade_entregue > 0;
+                      const quantidade = isEntrega ? registro.quantidade_entregue : registro.quantidade_recolhida;
+                      
+                      return (
+                        <TableRow key={registro.id}>
+                          <TableCell>
+                            <span className="flex items-center gap-1">
+                              <Calendar className="h-3 w-3 text-muted-foreground" />
+                              {format(new Date(registro.data), 'dd/MM/yyyy', { locale: ptBR })}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            {isEntrega ? (
+                              <Badge className="bg-green-100 text-green-700 hover:bg-green-100">
+                                <ArrowDown className="h-3 w-3 mr-1" />
+                                Entrega
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100">
+                                <ArrowUp className="h-3 w-3 mr-1" />
+                                Retirada
+                              </Badge>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-muted-foreground" />
+                              {(registro as any).bairro?.nome || '-'}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            <span className="flex items-center gap-1">
+                              <User className="h-3 w-3 text-muted-foreground" />
+                              {(registro as any).funcionario?.nome || '-'}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right font-semibold">
+                            {quantidade.toLocaleString()}
+                          </TableCell>
+                          <TableCell className="hidden md:table-cell max-w-[200px] truncate">
+                            {registro.observacoes || '-'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>
