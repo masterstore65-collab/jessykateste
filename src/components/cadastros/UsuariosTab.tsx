@@ -10,7 +10,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Pencil, Users, Search, UserMinus } from 'lucide-react';
+import { Pencil, Users, Search, UserMinus, MapPin } from 'lucide-react';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import type { Tables, Enums } from '@/integrations/supabase/types';
 
 type Profile = Tables<'profiles'>;
@@ -36,6 +37,7 @@ export function UsuariosTab() {
     codigo: '',
     telefone: '',
     pix_chave: '',
+    endereco: '',
     role: '' as UserRole | '',
   });
 
@@ -79,6 +81,7 @@ export function UsuariosTab() {
           codigo: data.codigo || null,
           telefone: data.telefone || null,
           pix_chave: data.pix_chave || null,
+          endereco: data.endereco || null,
         })
         .eq('id', id);
       if (profileError) throw profileError;
@@ -128,7 +131,7 @@ export function UsuariosTab() {
   });
 
   const resetForm = () => {
-    setFormData({ codigo: '', telefone: '', pix_chave: '', role: '' });
+    setFormData({ codigo: '', telefone: '', pix_chave: '', endereco: '', role: '' });
     setEditingUser(null);
     setIsDialogOpen(false);
   };
@@ -139,6 +142,7 @@ export function UsuariosTab() {
       codigo: user.codigo || '',
       telefone: user.telefone || '',
       pix_chave: user.pix_chave || '',
+      endereco: user.endereco || '',
       role: user.role || '',
     });
     setIsDialogOpen(true);
@@ -184,6 +188,7 @@ export function UsuariosTab() {
                 <TableHead>Nome</TableHead>
                 <TableHead>Código</TableHead>
                 <TableHead>Telefone</TableHead>
+                <TableHead className="hidden md:table-cell">Endereço</TableHead>
                 <TableHead>Função</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
@@ -194,6 +199,14 @@ export function UsuariosTab() {
                   <TableCell className="font-medium">{user.nome}</TableCell>
                   <TableCell>{user.codigo || '-'}</TableCell>
                   <TableCell>{user.telefone || '-'}</TableCell>
+                  <TableCell className="hidden md:table-cell max-w-[200px] truncate" title={user.endereco || ''}>
+                    {user.endereco ? (
+                      <span className="flex items-center gap-1">
+                        <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{user.endereco}</span>
+                      </span>
+                    ) : '-'}
+                  </TableCell>
                   <TableCell>
                     {user.role ? (
                       <span className="rounded bg-primary/10 px-2 py-1 text-sm text-primary">
@@ -274,6 +287,14 @@ export function UsuariosTab() {
                   value={formData.pix_chave}
                   onChange={(e) => setFormData({ ...formData, pix_chave: e.target.value })}
                   placeholder="Chave PIX"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="endereco">Endereço</Label>
+                <AddressAutocomplete
+                  value={formData.endereco}
+                  onChange={(value) => setFormData({ ...formData, endereco: value })}
+                  placeholder="Digite o endereço..."
                 />
               </div>
               <div className="space-y-2">
