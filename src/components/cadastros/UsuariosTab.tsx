@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Pencil, Users } from 'lucide-react';
+import { Pencil, Users, Search } from 'lucide-react';
 import type { Tables, Enums } from '@/integrations/supabase/types';
 
 type Profile = Tables<'profiles'>;
@@ -27,6 +27,7 @@ const roleLabels: Record<UserRole, string> = {
 };
 
 export function UsuariosTab() {
+  const [searchTerm, setSearchTerm] = useState('');
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserWithRole | null>(null);
@@ -57,6 +58,17 @@ export function UsuariosTab() {
       })) as UserWithRole[];
     },
   });
+
+  const filteredUsers = useMemo(() => {
+    if (!users) return [];
+    if (!searchTerm) return users;
+    const term = searchTerm.toLowerCase();
+    return users.filter(u => 
+      u.nome.toLowerCase().includes(term) || 
+      u.codigo?.toLowerCase().includes(term) ||
+      (u.role && roleLabels[u.role].toLowerCase().includes(term))
+    );
+  }, [users, searchTerm]);
 
   const updateProfileMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: typeof formData }) => {
@@ -130,11 +142,22 @@ export function UsuariosTab() {
           Usuários
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar usuário por nome, código ou função..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
-        ) : users?.length === 0 ? (
-          <p className="text-muted-foreground">Nenhum usuário cadastrado.</p>
+        ) : filteredUsers.length === 0 ? (
+          <p className="text-muted-foreground">
+            {searchTerm ? 'Nenhum usuário encontrado.' : 'Nenhum usuário cadastrado.'}
+          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -147,7 +170,7 @@ export function UsuariosTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users?.map((user) => (
+              {filteredUsers.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell className="font-medium">{user.nome}</TableCell>
                   <TableCell>{user.codigo || '-'}</TableCell>

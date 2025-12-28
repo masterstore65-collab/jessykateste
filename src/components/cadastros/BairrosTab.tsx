@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,12 +9,13 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, MapPin } from 'lucide-react';
+import { Plus, Pencil, MapPin, Search } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Bairro = Tables<'bairros'>;
 
 export function BairrosTab() {
+  const [searchTerm, setSearchTerm] = useState('');
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBairro, setEditingBairro] = useState<Bairro | null>(null);
@@ -34,6 +35,13 @@ export function BairrosTab() {
       return data as Bairro[];
     },
   });
+
+  const filteredBairros = useMemo(() => {
+    if (!bairros) return [];
+    if (!searchTerm) return bairros;
+    const term = searchTerm.toLowerCase();
+    return bairros.filter(b => b.nome.toLowerCase().includes(term));
+  }, [bairros, searchTerm]);
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -146,11 +154,22 @@ export function BairrosTab() {
           </DialogContent>
         </Dialog>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar bairro..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
-        ) : bairros?.length === 0 ? (
-          <p className="text-muted-foreground">Nenhum bairro cadastrado.</p>
+        ) : filteredBairros.length === 0 ? (
+          <p className="text-muted-foreground">
+            {searchTerm ? 'Nenhum bairro encontrado.' : 'Nenhum bairro cadastrado.'}
+          </p>
         ) : (
           <Table>
             <TableHeader>
@@ -161,7 +180,7 @@ export function BairrosTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {bairros?.map((bairro) => (
+              {filteredBairros.map((bairro) => (
                 <TableRow key={bairro.id}>
                   <TableCell className="font-medium">{bairro.nome}</TableCell>
                   <TableCell>
