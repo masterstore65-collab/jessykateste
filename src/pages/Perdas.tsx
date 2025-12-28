@@ -140,8 +140,8 @@ export default function Perdas() {
     return <Navigate to="/auth" replace />;
   }
 
-  const allowedRoles = ['admin', 'encarregada'];
-  if (role && !allowedRoles.includes(role)) {
+  const allowedRoles = ['encarregada'];
+  if (!role || !allowedRoles.includes(role)) {
     return <Navigate to="/" replace />;
   }
 
