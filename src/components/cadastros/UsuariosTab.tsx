@@ -1,0 +1,239 @@
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from 'sonner';
+import { Pencil, Users } from 'lucide-react';
+import type { Tables, Enums } from '@/integrations/supabase/types';
+
+type Profile = Tables<'profiles'>;
+type UserRole = Enums<'user_role'>;
+
+interface UserWithRole extends Profile {
+  role?: UserRole | null;
+}
+
+const roleLabels: Record<UserRole, string> = {
+  admin: 'Administrador',
+  encarregada: 'Encarregada',
+  costureira: 'Costureira',
+  funcionaria_dobra: 'Funcionária Dobra',
+};
+
+export function UsuariosTab() {
+  const queryClient = useQueryClient();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserWithRole | null>(null);
+  const [formData, setFormData] = useState({
+    codigo: '',
+    telefone: '',
+    pix_chave: '',
+    role: '' as UserRole | '',
+  });
+
+  const { data: users, isLoading } = useQuery({
+    queryKey: ['users-with-roles'],
+    queryFn: async () => {
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('nome');
+      if (profilesError) throw profilesError;
+
+      const { data: roles, error: rolesError } = await supabase
+        .from('user_roles')
+        .select('*');
+      if (rolesError) throw rolesError;
+
+      return profiles.map((profile) => ({
+        ...profile,
+        role: roles.find((r) => r.user_id === profile.id)?.role || null,
+      })) as UserWithRole[];
+    },
+  });
+
+  const updateProfileMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: typeof formData }) => {
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .update({
+          codigo: data.codigo || null,
+          telefone: data.telefone || null,
+          pix_chave: data.pix_chave || null,
+        })
+        .eq('id', id);
+      if (profileError) throw profileError;
+
+      if (data.role) {
+        const { data: existingRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('user_id', id)
+          .single();
+
+        if (existingRole) {
+          const { error: roleError } = await supabase
+            .from('user_roles')
+            .update({ role: data.role })
+            .eq('user_id', id);
+          if (roleError) throw roleError;
+        } else {
+          const { error: roleError } = await supabase
+            .from('user_roles')
+            .insert({ user_id: id, role: data.role });
+          if (roleError) throw roleError;
+        }
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['users-with-roles'] });
+      toast.success('Usuário atualizado!');
+      resetForm();
+    },
+    onError: () => toast.error('Erro ao atualizar usuário'),
+  });
+
+  const resetForm = () => {
+    setFormData({ codigo: '', telefone: '', pix_chave: '', role: '' });
+    setEditingUser(null);
+    setIsDialogOpen(false);
+  };
+
+  const handleEdit = (user: UserWithRole) => {
+    setEditingUser(user);
+    setFormData({
+      codigo: user.codigo || '',
+      telefone: user.telefone || '',
+      pix_chave: user.pix_chave || '',
+      role: user.role || '',
+    });
+    setIsDialogOpen(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    updateProfileMutation.mutate({ id: editingUser.id, data: formData });
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Users className="h-5 w-5" />
+          Usuários
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <p className="text-muted-foreground">Carregando...</p>
+        ) : users?.length === 0 ? (
+          <p className="text-muted-foreground">Nenhum usuário cadastrado.</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nome</TableHead>
+                <TableHead>Código</TableHead>
+                <TableHead>Telefone</TableHead>
+                <TableHead>Função</TableHead>
+                <TableHead className="w-[80px]">Ações</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {users?.map((user) => (
+                <TableRow key={user.id}>
+                  <TableCell className="font-medium">{user.nome}</TableCell>
+                  <TableCell>{user.codigo || '-'}</TableCell>
+                  <TableCell>{user.telefone || '-'}</TableCell>
+                  <TableCell>
+                    {user.role ? (
+                      <span className="rounded bg-primary/10 px-2 py-1 text-sm text-primary">
+                        {roleLabels[user.role]}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Sem função</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Button variant="ghost" size="icon" onClick={() => handleEdit(user)}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+
+        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Editar Usuário: {editingUser?.nome}</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="codigo">Código</Label>
+                <Input
+                  id="codigo"
+                  value={formData.codigo}
+                  onChange={(e) => setFormData({ ...formData, codigo: e.target.value })}
+                  placeholder="Código do funcionário"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="telefone">Telefone</Label>
+                <Input
+                  id="telefone"
+                  value={formData.telefone}
+                  onChange={(e) => setFormData({ ...formData, telefone: e.target.value })}
+                  placeholder="(00) 00000-0000"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="pix_chave">Chave PIX</Label>
+                <Input
+                  id="pix_chave"
+                  value={formData.pix_chave}
+                  onChange={(e) => setFormData({ ...formData, pix_chave: e.target.value })}
+                  placeholder="Chave PIX"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="role">Função</Label>
+                <Select
+                  value={formData.role}
+                  onValueChange={(value) => setFormData({ ...formData, role: value as UserRole })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione a função" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="admin">Administrador</SelectItem>
+                    <SelectItem value="encarregada">Encarregada</SelectItem>
+                    <SelectItem value="costureira">Costureira</SelectItem>
+                    <SelectItem value="funcionaria_dobra">Funcionária Dobra</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={resetForm}>
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={updateProfileMutation.isPending}>
+                  Salvar
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </CardContent>
+    </Card>
+  );
+}

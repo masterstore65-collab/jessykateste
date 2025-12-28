@@ -1,8 +1,11 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader } from '@/components/PageHeader';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, Settings } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ModelosTab } from '@/components/cadastros/ModelosTab';
+import { BairrosTab } from '@/components/cadastros/BairrosTab';
+import { UsuariosTab } from '@/components/cadastros/UsuariosTab';
 
 export default function Cadastros() {
   const { user, role, loading: authLoading } = useAuth();
@@ -22,17 +25,22 @@ export default function Cadastros() {
     <div className="min-h-screen bg-background">
       <PageHeader title="Cadastros" subtitle="Modelos, bairros, usuários" />
       <main className="container py-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="h-5 w-5" />
-              Cadastros do Sistema
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-muted-foreground">Funcionalidade em desenvolvimento.</p>
-          </CardContent>
-        </Card>
+        <Tabs defaultValue="modelos" className="w-full">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="modelos">Modelos</TabsTrigger>
+            <TabsTrigger value="bairros">Bairros</TabsTrigger>
+            <TabsTrigger value="usuarios">Usuários</TabsTrigger>
+          </TabsList>
+          <TabsContent value="modelos">
+            <ModelosTab />
+          </TabsContent>
+          <TabsContent value="bairros">
+            <BairrosTab />
+          </TabsContent>
+          <TabsContent value="usuarios">
+            <UsuariosTab />
+          </TabsContent>
+        </Tabs>
       </main>
     </div>
   );
