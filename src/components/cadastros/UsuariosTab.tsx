@@ -9,8 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { toast } from 'sonner';
-import { Pencil, Users, Search, UserMinus, MapPin } from 'lucide-react';
+import { Pencil, Users, Search, UserMinus, MapPin, ChevronDown, ChevronRight } from 'lucide-react';
 import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import type { Tables, Enums } from '@/integrations/supabase/types';
 
@@ -28,8 +29,28 @@ const roleLabels: Record<UserRole, string> = {
   funcionaria_dobra: 'Funcionária Dobra',
 };
 
+// Extrai cidade/bairro do endereço
+function extractLocation(endereco: string | null): string {
+  if (!endereco) return 'Sem localização';
+  
+  // Tenta extrair cidade do formato "Rua X, Bairro, Cidade - UF"
+  const parts = endereco.split(',').map(p => p.trim());
+  if (parts.length >= 2) {
+    // Pega a última ou penúltima parte que geralmente contém cidade
+    const lastPart = parts[parts.length - 1];
+    const cityMatch = lastPart.match(/^([^-]+)/);
+    if (cityMatch) {
+      return cityMatch[1].trim();
+    }
+    return parts[parts.length - 1];
+  }
+  
+  return 'Sem localização';
+}
+
 export function UsuariosTab() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserWithRole | null>(null);
@@ -72,6 +93,37 @@ export function UsuariosTab() {
       (u.role && roleLabels[u.role].toLowerCase().includes(term))
     );
   }, [users, searchTerm]);
+
+  // Agrupa usuários por localização
+  const groupedUsers = useMemo(() => {
+    const groups: Record<string, UserWithRole[]> = {};
+    filteredUsers.forEach(user => {
+      const location = extractLocation(user.endereco);
+      if (!groups[location]) {
+        groups[location] = [];
+      }
+      groups[location].push(user);
+    });
+    // Ordena as localizações, colocando "Sem localização" por último
+    const sortedKeys = Object.keys(groups).sort((a, b) => {
+      if (a === 'Sem localização') return 1;
+      if (b === 'Sem localização') return -1;
+      return a.localeCompare(b);
+    });
+    return sortedKeys.map(key => ({ location: key, users: groups[key] }));
+  }, [filteredUsers]);
+
+  const toggleGroup = (location: string) => {
+    setOpenGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(location)) {
+        next.delete(location);
+      } else {
+        next.add(location);
+      }
+      return next;
+    });
+  };
 
   const updateProfileMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: typeof formData }) => {
@@ -177,83 +229,116 @@ export function UsuariosTab() {
         </p>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
-        ) : filteredUsers.length === 0 ? (
+        ) : groupedUsers.length === 0 ? (
           <p className="text-muted-foreground">
             {searchTerm ? 'Nenhum usuário encontrado.' : 'Nenhum usuário cadastrado.'}
           </p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Código</TableHead>
-                <TableHead>Telefone</TableHead>
-                <TableHead className="hidden md:table-cell">Endereço</TableHead>
-                <TableHead>Função</TableHead>
-                <TableHead className="w-[100px]">Ações</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredUsers.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="font-medium">{user.nome}</TableCell>
-                  <TableCell>{user.codigo || '-'}</TableCell>
-                  <TableCell>{user.telefone || '-'}</TableCell>
-                  <TableCell className="hidden md:table-cell max-w-[200px] truncate" title={user.endereco || ''}>
-                    {user.endereco ? (
-                      <span className="flex items-center gap-1">
-                        <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{user.endereco}</span>
+          <div className="space-y-2">
+            {groupedUsers.map(({ location, users: groupUsers }) => (
+              <Collapsible
+                key={location}
+                open={openGroups.has(location)}
+                onOpenChange={() => toggleGroup(location)}
+              >
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-between px-3 py-2 h-auto font-medium hover:bg-muted/50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-muted-foreground" />
+                      {location}
+                      <span className="text-xs text-muted-foreground font-normal">
+                        ({groupUsers.length} {groupUsers.length === 1 ? 'usuário' : 'usuários'})
                       </span>
-                    ) : '-'}
-                  </TableCell>
-                  <TableCell>
-                    {user.role ? (
-                      <span className="rounded bg-primary/10 px-2 py-1 text-sm text-primary">
-                        {roleLabels[user.role]}
-                      </span>
+                    </span>
+                    {openGroups.has(location) ? (
+                      <ChevronDown className="h-4 w-4 text-muted-foreground" />
                     ) : (
-                      <span className="text-muted-foreground">Sem função</span>
+                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
                     )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" onClick={() => handleEdit(user)}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      {user.role && (
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
-                              <UserMinus className="h-4 w-4" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Remover função</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                Tem certeza que deseja remover a função "{roleLabels[user.role]}" do usuário "{user.nome}"?
-                                O usuário continuará existindo mas sem permissões no sistema.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                              <AlertDialogAction 
-                                onClick={() => removeRoleMutation.mutate(user.id)}
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              >
-                                Remover Função
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+                  </Button>
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <div className="border rounded-md mt-1 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Nome</TableHead>
+                          <TableHead>Código</TableHead>
+                          <TableHead>Telefone</TableHead>
+                          <TableHead className="hidden md:table-cell">Endereço</TableHead>
+                          <TableHead>Função</TableHead>
+                          <TableHead className="w-[100px]">Ações</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {groupUsers.map((user) => (
+                          <TableRow key={user.id}>
+                            <TableCell className="font-medium">{user.nome}</TableCell>
+                            <TableCell>{user.codigo || '-'}</TableCell>
+                            <TableCell>{user.telefone || '-'}</TableCell>
+                            <TableCell className="hidden md:table-cell max-w-[200px] truncate" title={user.endereco || ''}>
+                              {user.endereco ? (
+                                <span className="flex items-center gap-1">
+                                  <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                  <span className="truncate">{user.endereco}</span>
+                                </span>
+                              ) : '-'}
+                            </TableCell>
+                            <TableCell>
+                              {user.role ? (
+                                <span className="rounded bg-primary/10 px-2 py-1 text-sm text-primary">
+                                  {roleLabels[user.role]}
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">Sem função</span>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex gap-1">
+                                <Button variant="ghost" size="icon" onClick={() => handleEdit(user)}>
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                {user.role && (
+                                  <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                      <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                                        <UserMinus className="h-4 w-4" />
+                                      </Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                      <AlertDialogHeader>
+                                        <AlertDialogTitle>Remover função</AlertDialogTitle>
+                                        <AlertDialogDescription>
+                                          Tem certeza que deseja remover a função "{roleLabels[user.role]}" do usuário "{user.nome}"?
+                                          O usuário continuará existindo mas sem permissões no sistema.
+                                        </AlertDialogDescription>
+                                      </AlertDialogHeader>
+                                      <AlertDialogFooter>
+                                        <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                        <AlertDialogAction 
+                                          onClick={() => removeRoleMutation.mutate(user.id)}
+                                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                        >
+                                          Remover Função
+                                        </AlertDialogAction>
+                                      </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                  </AlertDialog>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
+            ))}
+          </div>
         )}
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
