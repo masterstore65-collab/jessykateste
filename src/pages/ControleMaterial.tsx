@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { Loader2, Plus, Truck, Package2 } from 'lucide-react';
+import { Loader2, Plus, Truck } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function ControleMaterial() {
@@ -23,7 +23,7 @@ export default function ControleMaterial() {
   const [quantidadeEntregue, setQuantidadeEntregue] = useState('');
   const [quantidadeRecolhida, setQuantidadeRecolhida] = useState('');
   const [observacoes, setObservacoes] = useState('');
-  const [novoLoteDesc, setNovoLoteDesc] = useState('');
+  
 
   const { data: bairros } = useQuery({
     queryKey: ['bairros'],
@@ -38,14 +38,13 @@ export default function ControleMaterial() {
     },
   });
 
-  const { data: lotes, refetch: refetchLotes } = useQuery({
+  const { data: lotes } = useQuery({
     queryKey: ['lotes'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('lotes')
         .select('*')
-        .order('ano', { ascending: false })
-        .order('semana', { ascending: false });
+        .order('semana', { ascending: true });
       if (error) throw error;
       return data;
     },
@@ -68,25 +67,6 @@ export default function ControleMaterial() {
     },
   });
 
-  const criarLoteMutation = useMutation({
-    mutationFn: async (descricao: string) => {
-      const { data, error } = await supabase.from('lotes').insert({
-        descricao: descricao || null,
-        created_by: user?.id,
-      }).select().single();
-      if (error) throw error;
-      return data;
-    },
-    onSuccess: (data) => {
-      toast.success(`Semana ${data.semana}/${data.ano} criada!`);
-      refetchLotes();
-      setLoteId(data.id);
-      setNovoLoteDesc('');
-    },
-    onError: (error) => {
-      toast.error('Erro ao criar lote: ' + error.message);
-    },
-  });
 
   const mutation = useMutation({
     mutationFn: async (values: {
@@ -161,39 +141,6 @@ export default function ControleMaterial() {
       <PageHeader title="Controle Material" subtitle="Entrega e recolhimento" />
       
       <main className="container py-6 space-y-6">
-        {/* Criar novo lote semanal */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Package2 className="h-5 w-5" />
-              Criar Lote da Semana Atual
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex gap-2">
-              <Input
-                placeholder="Descrição (opcional)"
-                value={novoLoteDesc}
-                onChange={(e) => setNovoLoteDesc(e.target.value)}
-                className="flex-1"
-              />
-              <Button 
-                onClick={() => criarLoteMutation.mutate(novoLoteDesc)}
-                disabled={criarLoteMutation.isPending}
-              >
-                {criarLoteMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  'Criar Semana'
-                )}
-              </Button>
-            </div>
-            <p className="text-sm text-muted-foreground mt-2">
-              Cria um lote para a semana {new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} do ano atual
-            </p>
-          </CardContent>
-        </Card>
-
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -223,7 +170,7 @@ export default function ControleMaterial() {
                     <SelectContent>
                       {lotes?.map((lote) => (
                         <SelectItem key={lote.id} value={lote.id}>
-                          Semana {lote.semana}/{lote.ano} {lote.descricao ? `- ${lote.descricao}` : ''}
+                          Lote {lote.semana.toString().padStart(2, '0')} {lote.descricao ? `- ${lote.descricao}` : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -314,7 +261,7 @@ export default function ControleMaterial() {
                       <p className="font-medium">{reg.bairro?.nome}</p>
                       <p className="text-sm text-muted-foreground">
                         {format(new Date(reg.data), 'dd/MM/yyyy')}
-                        {reg.lote && ` • Sem ${reg.lote.semana}/${reg.lote.ano}`}
+                        {reg.lote && ` • Lote ${reg.lote.semana.toString().padStart(2, '0')}`}
                       </p>
                     </div>
                     <div className="text-right text-sm">

@@ -43,8 +43,7 @@ export default function ProducaoDobra() {
         .from('lotes')
         .select('*')
         .eq('status', 'aberto')
-        .order('ano', { ascending: false })
-        .order('semana', { ascending: false });
+        .order('semana', { ascending: true });
       if (error) throw error;
       return data;
     },
@@ -161,7 +160,7 @@ export default function ProducaoDobra() {
                     <SelectContent>
                       {lotes?.map((lote) => (
                         <SelectItem key={lote.id} value={lote.id}>
-                          Semana {lote.semana}/{lote.ano}
+                          Lote {lote.semana.toString().padStart(2, '0')}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -242,7 +241,7 @@ export default function ProducaoDobra() {
                       <p className="font-medium">{prod.modelo?.nome}</p>
                       <p className="text-sm text-muted-foreground">
                         {format(new Date(prod.data), 'dd/MM/yyyy')}
-                        {prod.lote && ` • Sem ${prod.lote.semana}/${prod.lote.ano}`}
+                        {prod.lote && ` • Lote ${prod.lote.semana.toString().padStart(2, '0')}`}
                       </p>
                     </div>
                     <div className="text-right">
