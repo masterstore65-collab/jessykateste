@@ -36,7 +36,8 @@ export default function Index() {
       admin: 'Administrador',
       encarregada: 'Encarregada',
       costureira: 'Costureira',
-      funcionaria_dobra: 'Funcionária de Dobra'
+      funcionaria_dobra: 'Funcionária de Dobra',
+      motorista: 'Motorista'
     };
     return role ? labels[role] || role : 'Sem função definida';
   };
@@ -97,6 +98,13 @@ export default function Index() {
       desc: 'Modelos, bairros, usuários', 
       href: '/cadastros',
       roles: ['admin']
+    },
+    { 
+      icon: Truck, 
+      title: 'Coleta de Material', 
+      desc: 'Registrar retiradas', 
+      href: '/coleta',
+      roles: ['motorista']
     },
   ];
 

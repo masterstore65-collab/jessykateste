@@ -15,6 +15,7 @@ import Pagamentos from "./pages/Pagamentos";
 import Relatorios from "./pages/Relatorios";
 import Equipes from "./pages/Equipes";
 import Cadastros from "./pages/Cadastros";
+import ColetaMotorista from "./pages/ColetaMotorista";
 
 const queryClient = new QueryClient();
 
@@ -36,6 +37,7 @@ const App = () => (
             <Route path="/relatorios" element={<Relatorios />} />
             <Route path="/equipes" element={<Equipes />} />
             <Route path="/cadastros" element={<Cadastros />} />
+            <Route path="/coleta" element={<ColetaMotorista />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
