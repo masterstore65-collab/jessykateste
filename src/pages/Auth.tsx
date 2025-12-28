@@ -15,8 +15,11 @@ export default function Auth() {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = useState(false);
 
-  const [loginEmail, setLoginEmail] = useState('');
+  // Login pode ser por email ou telefone
+  const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  
+  // Signup
   const [signupEmail, setSignupEmail] = useState('');
   const [signupPassword, setSignupPassword] = useState('');
   const [signupNome, setSignupNome] = useState('');
@@ -36,20 +39,49 @@ export default function Auth() {
     return <Navigate to="/" replace />;
   }
 
+  // Formatar telefone
+  const formatPhone = (value: string) => {
+    const numbers = value.replace(/\D/g, '').slice(0, 11);
+    if (numbers.length <= 2) return numbers;
+    if (numbers.length <= 7) return `(${numbers.slice(0, 2)}) ${numbers.slice(2)}`;
+    return `(${numbers.slice(0, 2)}) ${numbers.slice(2, 7)}-${numbers.slice(7)}`;
+  };
+
+  // Gerar email interno baseado no telefone
+  const generateInternalEmail = (telefone: string) => {
+    const cleanPhone = telefone.replace(/\D/g, '');
+    return `${cleanPhone}@telefone.gestao.local`;
+  };
+
+  // Verificar se é telefone ou email
+  const isPhoneNumber = (value: string) => {
+    const cleaned = value.replace(/\D/g, '');
+    return cleaned.length >= 10 && cleaned.length <= 11 && /^\d+$/.test(cleaned);
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loginEmail || !loginPassword) {
+    if (!loginIdentifier || !loginPassword) {
       toast({ title: 'Preencha todos os campos', variant: 'destructive' });
       return;
     }
+    
     setIsLoading(true);
-    const { error } = await signIn(loginEmail, loginPassword);
+    
+    // Se for telefone, converte para email interno
+    let email = loginIdentifier;
+    if (isPhoneNumber(loginIdentifier)) {
+      email = generateInternalEmail(loginIdentifier);
+    }
+    
+    const { error } = await signIn(email, loginPassword);
     setIsLoading(false);
+    
     if (error) {
       toast({ 
         title: 'Erro ao entrar', 
         description: error.message === 'Invalid login credentials' 
-          ? 'Email ou senha incorretos' 
+          ? 'Email/telefone ou senha incorretos' 
           : error.message,
         variant: 'destructive' 
       });
@@ -58,26 +90,42 @@ export default function Auth() {
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!signupEmail || !signupPassword || !signupNome) {
-      toast({ title: 'Preencha todos os campos obrigatórios', variant: 'destructive' });
+    
+    // Validação: precisa ter telefone OU email
+    if (!signupTelefone && !signupEmail) {
+      toast({ title: 'Informe o telefone ou email para cadastro', variant: 'destructive' });
       return;
     }
-    if (signupPassword.length < 6) {
+    
+    if (!signupNome) {
+      toast({ title: 'Nome é obrigatório', variant: 'destructive' });
+      return;
+    }
+    
+    if (!signupPassword || signupPassword.length < 6) {
       toast({ title: 'A senha deve ter pelo menos 6 caracteres', variant: 'destructive' });
       return;
     }
+    
+    // Se não tem email, usa o email interno baseado no telefone
+    let emailToUse = signupEmail;
+    if (!emailToUse && signupTelefone) {
+      emailToUse = generateInternalEmail(signupTelefone);
+    }
+    
     setIsLoading(true);
-    const { error } = await signUp(signupEmail, signupPassword, signupNome, {
+    const { error } = await signUp(emailToUse, signupPassword, signupNome, {
       codigo: signupCodigo || null,
       telefone: signupTelefone || null,
       endereco: signupEndereco || null,
     });
     setIsLoading(false);
+    
     if (error) {
       toast({ 
         title: 'Erro ao cadastrar', 
         description: error.message.includes('already registered') 
-          ? 'Este email já está cadastrado' 
+          ? 'Este telefone/email já está cadastrado' 
           : error.message,
         variant: 'destructive' 
       });
@@ -106,13 +154,13 @@ export default function Auth() {
             <TabsContent value="login">
               <form onSubmit={handleLogin} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="login-email">Email</Label>
+                  <Label htmlFor="login-identifier">Email ou Telefone</Label>
                   <Input
-                    id="login-email"
-                    type="email"
-                    placeholder="seu@email.com"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
+                    id="login-identifier"
+                    type="text"
+                    placeholder="seu@email.com ou (00) 00000-0000"
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
                     required
                   />
                 </div>
@@ -146,47 +194,56 @@ export default function Auth() {
                     required
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-codigo">Código</Label>
-                    <Input
-                      id="signup-codigo"
-                      type="text"
-                      placeholder="Seu código"
-                      value={signupCodigo}
-                      onChange={(e) => setSignupCodigo(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="signup-telefone">Telefone</Label>
-                    <Input
-                      id="signup-telefone"
-                      type="tel"
-                      placeholder="(00) 00000-0000"
-                      value={signupTelefone}
-                      onChange={(e) => setSignupTelefone(e.target.value)}
-                    />
-                  </div>
+                
+                <div className="space-y-2">
+                  <Label htmlFor="signup-telefone">Telefone *</Label>
+                  <Input
+                    id="signup-telefone"
+                    type="tel"
+                    placeholder="(00) 00000-0000"
+                    value={signupTelefone}
+                    onChange={(e) => setSignupTelefone(formatPhone(e.target.value))}
+                    inputMode="numeric"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Use o telefone para fazer login depois
+                  </p>
                 </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="signup-codigo">Código</Label>
+                  <Input
+                    id="signup-codigo"
+                    type="text"
+                    placeholder="Seu código (opcional)"
+                    value={signupCodigo}
+                    onChange={(e) => setSignupCodigo(e.target.value)}
+                  />
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="signup-endereco">Endereço</Label>
                   <AddressAutocomplete
                     value={signupEndereco}
                     onChange={setSignupEndereco}
-                    placeholder="Digite seu endereço..."
+                    placeholder="Digite o CEP..."
                   />
                 </div>
+                
                 <div className="space-y-2">
-                  <Label htmlFor="signup-email">Email *</Label>
+                  <Label htmlFor="signup-email">Email (opcional)</Label>
                   <Input
                     id="signup-email"
                     type="email"
                     placeholder="seu@email.com"
                     value={signupEmail}
                     onChange={(e) => setSignupEmail(e.target.value)}
-                    required
                   />
+                  <p className="text-xs text-muted-foreground">
+                    Se não tiver email, deixe em branco
+                  </p>
                 </div>
+                
                 <div className="space-y-2">
                   <Label htmlFor="signup-password">Senha *</Label>
                   <Input
@@ -198,6 +255,7 @@ export default function Auth() {
                     required
                   />
                 </div>
+                
                 <Button type="submit" className="w-full" disabled={isLoading}>
                   {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Cadastrar'}
                 </Button>
