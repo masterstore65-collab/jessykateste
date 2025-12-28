@@ -47,6 +47,7 @@ export type Database = {
           encarregada_id: string | null
           id: string
           lote_id: string | null
+          motorista_id: string | null
           observacoes: string | null
           quantidade_entregue: number
           quantidade_recolhida: number
@@ -60,6 +61,7 @@ export type Database = {
           encarregada_id?: string | null
           id?: string
           lote_id?: string | null
+          motorista_id?: string | null
           observacoes?: string | null
           quantidade_entregue?: number
           quantidade_recolhida?: number
@@ -73,6 +75,7 @@ export type Database = {
           encarregada_id?: string | null
           id?: string
           lote_id?: string | null
+          motorista_id?: string | null
           observacoes?: string | null
           quantidade_entregue?: number
           quantidade_recolhida?: number

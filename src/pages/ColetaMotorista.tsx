@@ -1,0 +1,393 @@
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { PageHeader } from '@/components/PageHeader';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { toast } from 'sonner';
+import { Loader2, Truck, Plus, Package, MapPin, User, Calendar } from 'lucide-react';
+import { useState } from 'react';
+import { format } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+
+export default function ColetaMotorista() {
+  const { user, role, loading: authLoading } = useAuth();
+  const queryClient = useQueryClient();
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [formData, setFormData] = useState({
+    funcionario_id: '',
+    bairro_id: '',
+    quantidade_recolhida: '',
+    observacoes: '',
+  });
+
+  // Buscar funcionários (costureiras e funcionárias de dobra)
+  const { data: funcionarios } = useQuery({
+    queryKey: ['funcionarios-coleta'],
+    queryFn: async () => {
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('nome');
+      if (profilesError) throw profilesError;
+
+      const { data: roles, error: rolesError } = await supabase
+        .from('user_roles')
+        .select('*')
+        .in('role', ['costureira', 'funcionaria_dobra', 'encarregada']);
+      if (rolesError) throw rolesError;
+
+      const roleUserIds = new Set(roles.map(r => r.user_id));
+      return profiles.filter(p => roleUserIds.has(p.id));
+    },
+  });
+
+  // Buscar bairros
+  const { data: bairros } = useQuery({
+    queryKey: ['bairros'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('bairros')
+        .select('*')
+        .eq('ativo', true)
+        .order('nome');
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  // Buscar coletas do motorista
+  const { data: coletas, isLoading } = useQuery({
+    queryKey: ['coletas-motorista', user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('controle_material')
+        .select('*')
+        .eq('motorista_id', user?.id)
+        .order('data', { ascending: false });
+      if (error) throw error;
+
+      // Buscar dados relacionados
+      const { data: bairrosData } = await supabase.from('bairros').select('*');
+      const { data: profiles } = await supabase.from('profiles').select('*');
+
+      return data.map(coleta => ({
+        ...coleta,
+        bairro: bairrosData?.find(b => b.id === coleta.bairro_id),
+        encarregada: profiles?.find(p => p.id === coleta.encarregada_id),
+      }));
+    },
+    enabled: !!user?.id,
+  });
+
+  const registrarColetaMutation = useMutation({
+    mutationFn: async (data: typeof formData) => {
+      // Buscar bairro_id do funcionário se não selecionado
+      let bairroId = data.bairro_id;
+      
+      if (!bairroId && data.funcionario_id) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.funcionario_id)
+          .single();
+        bairroId = (profile as any)?.bairro_id || '';
+      }
+
+      if (!bairroId) {
+        throw new Error('Selecione um bairro ou um funcionário com bairro cadastrado');
+      }
+
+      const { error } = await supabase
+        .from('controle_material')
+        .insert({
+          bairro_id: bairroId,
+          encarregada_id: data.funcionario_id || null,
+          motorista_id: user?.id,
+          quantidade_recolhida: parseInt(data.quantidade_recolhida) || 0,
+          quantidade_entregue: 0,
+          observacoes: data.observacoes || null,
+          data: new Date().toISOString().split('T')[0],
+        } as any);
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['coletas-motorista'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+      toast.success('Coleta registrada com sucesso!');
+      resetForm();
+    },
+    onError: (error: any) => {
+      toast.error(error.message || 'Erro ao registrar coleta');
+    },
+  });
+
+  const resetForm = () => {
+    setFormData({
+      funcionario_id: '',
+      bairro_id: '',
+      quantidade_recolhida: '',
+      observacoes: '',
+    });
+    setIsDialogOpen(false);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formData.quantidade_recolhida || parseInt(formData.quantidade_recolhida) <= 0) {
+      toast.error('Informe a quantidade recolhida');
+      return;
+    }
+    if (!formData.bairro_id && !formData.funcionario_id) {
+      toast.error('Selecione um bairro ou funcionário');
+      return;
+    }
+    registrarColetaMutation.mutate(formData);
+  };
+
+  // Atualizar bairro automaticamente quando selecionar funcionário
+  const handleFuncionarioChange = (funcionarioId: string) => {
+    setFormData(prev => ({ ...prev, funcionario_id: funcionarioId }));
+    
+    const funcionario = funcionarios?.find(f => f.id === funcionarioId);
+    if (funcionario && (funcionario as any).bairro_id) {
+      setFormData(prev => ({ ...prev, bairro_id: (funcionario as any).bairro_id }));
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  const allowedRoles = ['admin', 'motorista'];
+  if (role && !allowedRoles.includes(role)) {
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <PageHeader title="Coleta de Material" subtitle="Registrar retiradas" />
+
+      <main className="container py-6 space-y-6">
+        {/* Resumo */}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Package className="h-4 w-4 text-primary" />
+                Total Coletado Hoje
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold">
+                {coletas?.filter(c => c.data === new Date().toISOString().split('T')[0])
+                  .reduce((sum, c) => sum + c.quantidade_recolhida, 0)
+                  .toLocaleString() || 0}
+              </p>
+              <p className="text-sm text-muted-foreground">unidades</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Truck className="h-4 w-4 text-primary" />
+                Coletas Hoje
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold">
+                {coletas?.filter(c => c.data === new Date().toISOString().split('T')[0]).length || 0}
+              </p>
+              <p className="text-sm text-muted-foreground">registros</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <MapPin className="h-4 w-4 text-primary" />
+                Bairros Visitados
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold">
+                {new Set(coletas?.filter(c => c.data === new Date().toISOString().split('T')[0]).map(c => c.bairro_id)).size || 0}
+              </p>
+              <p className="text-sm text-muted-foreground">hoje</p>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Registrar nova coleta */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <Truck className="h-5 w-5" />
+              Registrar Coleta
+            </CardTitle>
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Nova Coleta
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Registrar Coleta de Material</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="funcionario">De quem está retirando?</Label>
+                    <Select
+                      value={formData.funcionario_id}
+                      onValueChange={handleFuncionarioChange}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecione o funcionário" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {funcionarios?.map((func) => (
+                          <SelectItem key={func.id} value={func.id}>
+                            {func.nome}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="bairro">Bairro</Label>
+                    <Select
+                      value={formData.bairro_id}
+                      onValueChange={(value) => setFormData({ ...formData, bairro_id: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecione o bairro" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {bairros?.map((bairro) => (
+                          <SelectItem key={bairro.id} value={bairro.id}>
+                            {bairro.nome}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="quantidade">Quantidade Recolhida</Label>
+                    <Input
+                      id="quantidade"
+                      type="number"
+                      min="1"
+                      value={formData.quantidade_recolhida}
+                      onChange={(e) => setFormData({ ...formData, quantidade_recolhida: e.target.value })}
+                      placeholder="Quantidade de peças"
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="observacoes">Observações (opcional)</Label>
+                    <Textarea
+                      id="observacoes"
+                      value={formData.observacoes}
+                      onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
+                      placeholder="Alguma observação sobre a coleta..."
+                      rows={2}
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="outline" onClick={resetForm}>
+                      Cancelar
+                    </Button>
+                    <Button type="submit" disabled={registrarColetaMutation.isPending}>
+                      {registrarColetaMutation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                      ) : null}
+                      Registrar Coleta
+                    </Button>
+                  </div>
+                </form>
+              </DialogContent>
+            </Dialog>
+          </CardHeader>
+          <CardContent>
+            {isLoading ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : !coletas || coletas.length === 0 ? (
+              <p className="text-muted-foreground text-center py-8">
+                Nenhuma coleta registrada ainda.
+              </p>
+            ) : (
+              <div className="border rounded-md overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Data</TableHead>
+                      <TableHead>Bairro</TableHead>
+                      <TableHead>Funcionário</TableHead>
+                      <TableHead className="text-right">Quantidade</TableHead>
+                      <TableHead className="hidden md:table-cell">Observações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {coletas.map((coleta) => (
+                      <TableRow key={coleta.id}>
+                        <TableCell>
+                          <span className="flex items-center gap-1">
+                            <Calendar className="h-3 w-3 text-muted-foreground" />
+                            {format(new Date(coleta.data), 'dd/MM/yyyy', { locale: ptBR })}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="flex items-center gap-1">
+                            <MapPin className="h-3 w-3 text-muted-foreground" />
+                            {(coleta as any).bairro?.nome || '-'}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="flex items-center gap-1">
+                            <User className="h-3 w-3 text-muted-foreground" />
+                            {(coleta as any).encarregada?.nome || '-'}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right font-semibold">
+                          {coleta.quantidade_recolhida.toLocaleString()}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell max-w-[200px] truncate">
+                          {coleta.observacoes || '-'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </main>
+    </div>
+  );
+}
