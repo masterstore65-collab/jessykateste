@@ -534,7 +534,12 @@ export type Database = {
         | "outro_aprovado"
       payment_status: "pendente" | "pago"
       production_stage: "costura" | "dobra"
-      user_role: "admin" | "encarregada" | "costureira" | "funcionaria_dobra"
+      user_role:
+        | "admin"
+        | "encarregada"
+        | "costureira"
+        | "funcionaria_dobra"
+        | "motorista"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -673,7 +678,13 @@ export const Constants = {
       ],
       payment_status: ["pendente", "pago"],
       production_stage: ["costura", "dobra"],
-      user_role: ["admin", "encarregada", "costureira", "funcionaria_dobra"],
+      user_role: [
+        "admin",
+        "encarregada",
+        "costureira",
+        "funcionaria_dobra",
+        "motorista",
+      ],
     },
   },
 } as const

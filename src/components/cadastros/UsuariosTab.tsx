@@ -29,6 +29,7 @@ const roleLabels: Record<UserRole, string> = {
   encarregada: 'Encarregada',
   costureira: 'Costureira',
   funcionaria_dobra: 'Funcionária Dobra',
+  motorista: 'Motorista',
 };
 
 export function UsuariosTab() {
@@ -433,6 +434,7 @@ export function UsuariosTab() {
                     <SelectItem value="encarregada">Encarregada</SelectItem>
                     <SelectItem value="costureira">Costureira</SelectItem>
                     <SelectItem value="funcionaria_dobra">Funcionária Dobra</SelectItem>
+                    <SelectItem value="motorista">Motorista</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
