@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
@@ -30,6 +30,9 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
   const [error, setError] = useState('');
   const [cepFound, setCepFound] = useState(false);
 
+  const debounceRef = useRef<number | null>(null);
+  const lastRequestedCepRef = useRef<string | null>(null);
+
   // Parse existing value on mount
   useEffect(() => {
     if (value && !addressData) {
@@ -60,6 +63,7 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
     setError('');
     setCepFound(false);
     setAddressData(null);
+    lastRequestedCepRef.current = null;
   };
 
   const buscarCep = async () => {
@@ -69,6 +73,7 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
       return;
     }
 
+    lastRequestedCepRef.current = cepLimpo;
     setIsLoading(true);
     setError('');
 
@@ -82,6 +87,7 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
       if (data.error) {
         setError(data.error);
         setCepFound(false);
+        lastRequestedCepRef.current = null;
       } else {
         setAddressData({
           cep: data.cep,
@@ -99,10 +105,36 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
       console.error('Erro ao buscar CEP:', err);
       setError('Erro ao buscar CEP. Tente novamente.');
       setCepFound(false);
+      lastRequestedCepRef.current = null;
     } finally {
       setIsLoading(false);
     }
   };
+
+  // Autocomplete por CEP: quando completar 8 dígitos, busca automaticamente
+  useEffect(() => {
+    const cepLimpo = cep.replace(/\D/g, '');
+    if (cepLimpo.length !== 8) return;
+
+    // evita re-buscar o mesmo CEP enquanto já está carregando/encontrado
+    if (isLoading) return;
+    if (lastRequestedCepRef.current === cepLimpo && (cepFound || error)) return;
+
+    if (debounceRef.current) {
+      window.clearTimeout(debounceRef.current);
+    }
+
+    debounceRef.current = window.setTimeout(() => {
+      buscarCep();
+    }, 450);
+
+    return () => {
+      if (debounceRef.current) {
+        window.clearTimeout(debounceRef.current);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cep]);
 
   const updateFullAddress = (data: any, num: string, comp: string) => {
     if (!data) return;
@@ -152,9 +184,11 @@ export function AddressAutocomplete({ value, onChange, placeholder }: AddressAut
               value={cep}
               onChange={handleCepChange}
               onKeyDown={handleKeyDown}
-              placeholder="Digite o CEP (ex: 14800-000)"
+              placeholder={placeholder || "Digite o CEP (ex: 14800-000)"}
               className="pl-9"
               maxLength={9}
+              inputMode="numeric"
+              autoComplete="postal-code"
             />
           </div>
         </div>
