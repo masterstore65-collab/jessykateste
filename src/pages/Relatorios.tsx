@@ -4,10 +4,23 @@ import { supabase } from '@/integrations/supabase/client';
 import { useQuery } from '@tanstack/react-query';
 import { PageHeader } from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, BarChart3, Scissors, Package, AlertTriangle, Truck } from 'lucide-react';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+import { Loader2, BarChart3, Scissors, Package, AlertTriangle, Truck, MapPin, ChevronDown, ChevronRight, Users } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+
+interface BairroProducao {
+  bairroId: string | null;
+  bairroNome: string;
+  costura: number;
+  dobra: number;
+  funcionarios: { nome: string; costura: number; dobra: number }[];
+}
 
 export default function Relatorios() {
   const { user, role, loading: authLoading } = useAuth();
+  const [openBairros, setOpenBairros] = useState<Set<string>>(new Set());
 
   const { data: stats, isLoading } = useQuery({
     queryKey: ['dashboard-stats'],
@@ -35,6 +48,110 @@ export default function Relatorios() {
       };
     },
   });
+
+  // Busca produção detalhada por bairro
+  const { data: producaoPorBairro, isLoading: isLoadingBairros } = useQuery({
+    queryKey: ['producao-por-bairro'],
+    queryFn: async () => {
+      // Buscar bairros
+      const { data: bairros } = await supabase.from('bairros').select('*');
+      
+      // Buscar profiles com bairro
+      const { data: profiles } = await supabase.from('profiles').select('*');
+      
+      // Buscar produção costura com costureira_id
+      const { data: costuraData } = await supabase.from('producao_costura').select('costureira_id, quantidade');
+      
+      // Buscar produção dobra com funcionaria_id
+      const { data: dobraData } = await supabase.from('producao_dobra').select('funcionaria_id, quantidade');
+
+      // Mapear bairro_id de cada profile
+      const profileBairroMap = new Map<string, string | null>();
+      const profileNomeMap = new Map<string, string>();
+      profiles?.forEach(p => {
+        profileBairroMap.set(p.id, (p as any).bairro_id);
+        profileNomeMap.set(p.id, p.nome);
+      });
+
+      // Agrupar por bairro
+      const bairroMap = new Map<string | null, { costura: number; dobra: number; funcionarios: Map<string, { nome: string; costura: number; dobra: number }> }>();
+
+      // Inicializar bairros conhecidos
+      bairros?.forEach(b => {
+        bairroMap.set(b.id, { costura: 0, dobra: 0, funcionarios: new Map() });
+      });
+      bairroMap.set(null, { costura: 0, dobra: 0, funcionarios: new Map() }); // Sem bairro
+
+      // Processar costura
+      costuraData?.forEach(c => {
+        const bairroId = profileBairroMap.get(c.costureira_id) || null;
+        const funcionarioNome = profileNomeMap.get(c.costureira_id) || 'Desconhecido';
+        
+        if (!bairroMap.has(bairroId)) {
+          bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
+        }
+        const bairroData = bairroMap.get(bairroId)!;
+        bairroData.costura += c.quantidade;
+
+        if (!bairroData.funcionarios.has(c.costureira_id)) {
+          bairroData.funcionarios.set(c.costureira_id, { nome: funcionarioNome, costura: 0, dobra: 0 });
+        }
+        bairroData.funcionarios.get(c.costureira_id)!.costura += c.quantidade;
+      });
+
+      // Processar dobra
+      dobraData?.forEach(d => {
+        const bairroId = profileBairroMap.get(d.funcionaria_id) || null;
+        const funcionarioNome = profileNomeMap.get(d.funcionaria_id) || 'Desconhecido';
+        
+        if (!bairroMap.has(bairroId)) {
+          bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
+        }
+        const bairroData = bairroMap.get(bairroId)!;
+        bairroData.dobra += d.quantidade;
+
+        if (!bairroData.funcionarios.has(d.funcionaria_id)) {
+          bairroData.funcionarios.set(d.funcionaria_id, { nome: funcionarioNome, costura: 0, dobra: 0 });
+        }
+        bairroData.funcionarios.get(d.funcionaria_id)!.dobra += d.quantidade;
+      });
+
+      // Converter para array
+      const bairroNomeMap = new Map(bairros?.map(b => [b.id, b.nome]) || []);
+      
+      const result: BairroProducao[] = [];
+      bairroMap.forEach((data, bairroId) => {
+        if (data.costura > 0 || data.dobra > 0) {
+          result.push({
+            bairroId,
+            bairroNome: bairroId ? bairroNomeMap.get(bairroId) || 'Bairro Desconhecido' : 'Sem bairro',
+            costura: data.costura,
+            dobra: data.dobra,
+            funcionarios: Array.from(data.funcionarios.values()).filter(f => f.costura > 0 || f.dobra > 0),
+          });
+        }
+      });
+
+      // Ordenar: "Sem bairro" por último
+      return result.sort((a, b) => {
+        if (!a.bairroId) return 1;
+        if (!b.bairroId) return -1;
+        return a.bairroNome.localeCompare(b.bairroNome);
+      });
+    },
+  });
+
+  const toggleBairro = (bairroNome: string) => {
+    setOpenBairros(prev => {
+      const next = new Set(prev);
+      if (next.has(bairroNome)) {
+        next.delete(bairroNome);
+      } else {
+        next.add(bairroNome);
+      }
+      return next;
+    });
+  };
 
   if (authLoading) {
     return (
@@ -143,6 +260,96 @@ export default function Relatorios() {
                 </CardContent>
               </Card>
             </div>
+
+            {/* Produção por Bairro */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <MapPin className="h-5 w-5" />
+                  Produção por Bairro
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {isLoadingBairros ? (
+                  <div className="flex justify-center py-4">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : !producaoPorBairro || producaoPorBairro.length === 0 ? (
+                  <p className="text-muted-foreground">Nenhuma produção registrada.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {producaoPorBairro.map((bairro) => (
+                      <Collapsible
+                        key={bairro.bairroNome}
+                        open={openBairros.has(bairro.bairroNome)}
+                        onOpenChange={() => toggleBairro(bairro.bairroNome)}
+                      >
+                        <CollapsibleTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            className="w-full justify-between px-3 py-3 h-auto font-medium hover:bg-muted/50"
+                          >
+                            <span className="flex items-center gap-2">
+                              <MapPin className="h-4 w-4 text-primary" />
+                              <span className="font-semibold">{bairro.bairroNome}</span>
+                              <span className="text-xs text-muted-foreground font-normal">
+                                ({bairro.funcionarios.length} funcionários)
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-4">
+                              <div className="flex items-center gap-1 text-sm">
+                                <Scissors className="h-3 w-3 text-primary" />
+                                <span>{bairro.costura.toLocaleString()}</span>
+                              </div>
+                              <div className="flex items-center gap-1 text-sm">
+                                <Package className="h-3 w-3 text-primary" />
+                                <span>{bairro.dobra.toLocaleString()}</span>
+                              </div>
+                              {openBairros.has(bairro.bairroNome) ? (
+                                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                              )}
+                            </div>
+                          </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <div className="border rounded-md mt-1 overflow-hidden">
+                            <Table>
+                              <TableHeader>
+                                <TableRow>
+                                  <TableHead>Funcionário</TableHead>
+                                  <TableHead className="text-right">Costura</TableHead>
+                                  <TableHead className="text-right">Dobra</TableHead>
+                                  <TableHead className="text-right">Total</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {bairro.funcionarios.map((func, idx) => (
+                                  <TableRow key={idx}>
+                                    <TableCell className="font-medium">
+                                      <span className="flex items-center gap-2">
+                                        <Users className="h-3 w-3 text-muted-foreground" />
+                                        {func.nome}
+                                      </span>
+                                    </TableCell>
+                                    <TableCell className="text-right">{func.costura.toLocaleString()}</TableCell>
+                                    <TableCell className="text-right">{func.dobra.toLocaleString()}</TableCell>
+                                    <TableCell className="text-right font-semibold">
+                                      {(func.costura + func.dobra).toLocaleString()}
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          </div>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
 
             <Card>
               <CardHeader>
