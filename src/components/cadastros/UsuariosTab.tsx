@@ -32,6 +32,18 @@ const roleLabels: Record<UserRole, string> = {
   motorista: 'Motorista',
 };
 
+const extractBairroFromEndereco = (endereco?: string | null) => {
+  if (!endereco) return null;
+  const parts = endereco
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  // Formato típico: "Rua..., número, Bairro, Cidade - UF, CEP"
+  if (parts.length >= 3) return parts[2];
+  return null;
+};
+
 export function UsuariosTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
@@ -96,7 +108,8 @@ export function UsuariosTab() {
       u.nome.toLowerCase().includes(term) || 
       u.codigo?.toLowerCase().includes(term) ||
       (u.role && roleLabels[u.role].toLowerCase().includes(term)) ||
-      (u.bairro && u.bairro.nome.toLowerCase().includes(term))
+      (u.bairro && u.bairro.nome.toLowerCase().includes(term)) ||
+      (!!extractBairroFromEndereco(u.endereco) && extractBairroFromEndereco(u.endereco)!.toLowerCase().includes(term))
     );
   }, [users, searchTerm]);
 
@@ -105,7 +118,7 @@ export function UsuariosTab() {
     const groups: Record<string, { bairroId: string | null; users: UserWithRole[] }> = {};
     
     filteredUsers.forEach(user => {
-      const bairroNome = user.bairro?.nome || 'Sem bairro';
+      const bairroNome = user.bairro?.nome || extractBairroFromEndereco(user.endereco) || 'Sem bairro';
       const bairroId = user.bairro?.id || null;
       
       if (!groups[bairroNome]) {

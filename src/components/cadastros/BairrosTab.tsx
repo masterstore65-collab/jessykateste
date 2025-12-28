@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, MapPin, Search, Check, X, Trash2 } from 'lucide-react';
+import { Plus, Pencil, MapPin, Search, Check, X, Trash2, Users } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Bairro = Tables<'bairros'>;
@@ -45,6 +45,83 @@ export function BairrosTab() {
     const term = searchTerm.toLowerCase();
     return bairros.filter(b => b.nome.toLowerCase().includes(term));
   }, [bairros, searchTerm]);
+
+  const extractBairroFromEndereco = (endereco?: string | null) => {
+    if (!endereco) return null;
+    const parts = endereco
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    // Formato típico: "Rua..., número, Bairro, Cidade - UF, CEP"
+    if (parts.length >= 3) return parts[2];
+    return null;
+  };
+
+  const importFromUsersMutation = useMutation({
+    mutationFn: async () => {
+      const { data: profiles, error: profilesError } = await supabase
+        .from('profiles')
+        .select('id,endereco')
+        .not('endereco', 'is', null);
+      if (profilesError) throw profilesError;
+
+      const extracted = (profiles || [])
+        .map((p) => ({ id: (p as any).id as string, bairro: extractBairroFromEndereco((p as any).endereco) }))
+        .filter((p) => !!p.bairro) as Array<{ id: string; bairro: string }>;
+
+      const { data: existingBairros, error: bairrosError } = await supabase
+        .from('bairros')
+        .select('id,nome');
+      if (bairrosError) throw bairrosError;
+
+      const existingMap = new Map(
+        (existingBairros || []).map((b) => [b.nome.trim().toLowerCase(), b.id])
+      );
+
+      const uniqueNames = Array.from(
+        new Map(extracted.map((e) => [e.bairro.trim().toLowerCase(), e.bairro.trim()])).values()
+      );
+
+      const toInsert = uniqueNames
+        .filter((name) => !existingMap.has(name.trim().toLowerCase()))
+        .map((nome) => ({ nome, ativo: true }));
+
+      if (toInsert.length > 0) {
+        const { error: insertError } = await supabase.from('bairros').insert(toInsert);
+        if (insertError) throw insertError;
+      }
+
+      const { data: bairrosAfter, error: bairrosAfterError } = await supabase
+        .from('bairros')
+        .select('id,nome');
+      if (bairrosAfterError) throw bairrosAfterError;
+
+      const mapAfter = new Map(
+        (bairrosAfter || []).map((b) => [b.nome.trim().toLowerCase(), b.id])
+      );
+
+      let updatedProfiles = 0;
+      for (const { id, bairro } of extracted) {
+        const bairroId = mapAfter.get(bairro.trim().toLowerCase());
+        if (!bairroId) continue;
+        const { error: updateError } = await supabase
+          .from('profiles')
+          .update({ bairro_id: bairroId } as any)
+          .eq('id', id);
+        if (updateError) throw updateError;
+        updatedProfiles += 1;
+      }
+
+      return { inserted: toInsert.length, updatedProfiles };
+    },
+    onSuccess: ({ inserted, updatedProfiles }) => {
+      queryClient.invalidateQueries({ queryKey: ['bairros'] });
+      queryClient.invalidateQueries({ queryKey: ['users-with-roles'] });
+      toast.success(`Importação concluída: ${inserted} bairro(s), ${updatedProfiles} usuário(s) atualizado(s).`);
+    },
+    onError: () => toast.error('Erro ao importar bairros dos usuários'),
+  });
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -307,9 +384,23 @@ export function BairrosTab() {
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
         ) : filteredBairros.length === 0 ? (
-          <p className="text-muted-foreground">
-            {searchTerm ? 'Nenhum bairro encontrado.' : 'Nenhum bairro cadastrado.'}
-          </p>
+          <div className="space-y-3">
+            <p className="text-muted-foreground">
+              {searchTerm ? 'Nenhum bairro encontrado.' : 'Nenhum bairro cadastrado.'}
+            </p>
+            {!searchTerm && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => importFromUsersMutation.mutate()}
+                disabled={importFromUsersMutation.isPending}
+                className="w-full sm:w-auto"
+              >
+                <Users className="mr-2 h-4 w-4" />
+                Importar bairros dos usuários
+              </Button>
+            )}
+          </div>
         ) : (
           <Table>
             <TableHeader>
