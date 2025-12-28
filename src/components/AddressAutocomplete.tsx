@@ -1,7 +1,19 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
-import { MapPin, Loader2 } from 'lucide-react';
+import { MapPin, Loader2, Search, Check } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+
+interface AddressData {
+  cep: string;
+  logradouro: string;
+  numero: string;
+  complemento: string;
+  bairro: string;
+  cidade: string;
+  estado: string;
+}
 
 interface AddressAutocompleteProps {
   value: string;
@@ -9,106 +21,204 @@ interface AddressAutocompleteProps {
   placeholder?: string;
 }
 
-interface Prediction {
-  description: string;
-  place_id: string;
-}
-
 export function AddressAutocomplete({ value, onChange, placeholder }: AddressAutocompleteProps) {
-  const [input, setInput] = useState(value);
-  const [predictions, setPredictions] = useState<Prediction[]>([]);
+  const [cep, setCep] = useState('');
+  const [numero, setNumero] = useState('');
+  const [complemento, setComplemento] = useState('');
+  const [addressData, setAddressData] = useState<AddressData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
-  const [sessionToken] = useState(() => crypto.randomUUID());
-  const containerRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<NodeJS.Timeout>();
+  const [error, setError] = useState('');
+  const [cepFound, setCepFound] = useState(false);
 
+  // Parse existing value on mount
   useEffect(() => {
-    setInput(value);
-  }, [value]);
-
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setShowDropdown(false);
+    if (value && !addressData) {
+      // Try to parse existing address
+      const parts = value.split(', ');
+      if (parts.length >= 2) {
+        // Extract number from first part if exists
+        const firstPart = parts[0];
+        const numMatch = firstPart.match(/,?\s*(\d+[A-Za-z]?)$/);
+        if (numMatch) {
+          setNumero(numMatch[1]);
+        }
       }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
   }, []);
 
-  const fetchPredictions = async (searchInput: string) => {
-    if (searchInput.length < 3) {
-      setPredictions([]);
+  const formatCep = (input: string) => {
+    const numbers = input.replace(/\D/g, '').slice(0, 8);
+    if (numbers.length > 5) {
+      return `${numbers.slice(0, 5)}-${numbers.slice(5)}`;
+    }
+    return numbers;
+  };
+
+  const handleCepChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const formatted = formatCep(e.target.value);
+    setCep(formatted);
+    setError('');
+    setCepFound(false);
+    setAddressData(null);
+  };
+
+  const buscarCep = async () => {
+    const cepLimpo = cep.replace(/\D/g, '');
+    if (cepLimpo.length !== 8) {
+      setError('CEP deve ter 8 dígitos');
       return;
     }
 
     setIsLoading(true);
+    setError('');
+
     try {
-      const { data, error } = await supabase.functions.invoke('google-places', {
-        body: { input: searchInput, sessionToken },
+      const { data, error: fnError } = await supabase.functions.invoke('buscar-cep', {
+        body: { cep: cepLimpo },
       });
 
-      if (error) throw error;
-      setPredictions(data.predictions || []);
-      setShowDropdown(true);
-    } catch (error) {
-      console.error('Error fetching predictions:', error);
-      setPredictions([]);
+      if (fnError) throw fnError;
+
+      if (data.error) {
+        setError(data.error);
+        setCepFound(false);
+      } else {
+        setAddressData({
+          cep: data.cep,
+          logradouro: data.logradouro,
+          numero: '',
+          complemento: data.complemento || '',
+          bairro: data.bairro,
+          cidade: data.cidade,
+          estado: data.estado,
+        });
+        setCepFound(true);
+        updateFullAddress(data, numero, complemento);
+      }
+    } catch (err) {
+      console.error('Erro ao buscar CEP:', err);
+      setError('Erro ao buscar CEP. Tente novamente.');
+      setCepFound(false);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newValue = e.target.value;
-    setInput(newValue);
-    onChange(newValue);
-
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-    debounceRef.current = setTimeout(() => {
-      fetchPredictions(newValue);
-    }, 300);
+  const updateFullAddress = (data: any, num: string, comp: string) => {
+    if (!data) return;
+    
+    let fullAddress = data.logradouro || '';
+    if (num) fullAddress += `, ${num}`;
+    if (comp) fullAddress += ` - ${comp}`;
+    if (data.bairro) fullAddress += `, ${data.bairro}`;
+    if (data.cidade) fullAddress += `, ${data.cidade}`;
+    if (data.estado) fullAddress += ` - ${data.estado}`;
+    if (data.cep) fullAddress += `, ${data.cep}`;
+    
+    onChange(fullAddress);
   };
 
-  const handleSelectPrediction = (prediction: Prediction) => {
-    setInput(prediction.description);
-    onChange(prediction.description);
-    setPredictions([]);
-    setShowDropdown(false);
+  const handleNumeroChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const num = e.target.value;
+    setNumero(num);
+    if (addressData) {
+      updateFullAddress(addressData, num, complemento);
+    }
+  };
+
+  const handleComplementoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const comp = e.target.value;
+    setComplemento(comp);
+    if (addressData) {
+      updateFullAddress(addressData, numero, comp);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      buscarCep();
+    }
   };
 
   return (
-    <div ref={containerRef} className="relative">
-      <div className="relative">
-        <MapPin className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={input}
-          onChange={handleInputChange}
-          onFocus={() => predictions.length > 0 && setShowDropdown(true)}
-          placeholder={placeholder || "Digite o endereço..."}
-          className="pl-9"
-        />
-        {isLoading && (
-          <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-        )}
+    <div className="space-y-3">
+      {/* CEP Input */}
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <div className="relative">
+            <MapPin className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={cep}
+              onChange={handleCepChange}
+              onKeyDown={handleKeyDown}
+              placeholder="Digite o CEP (ex: 14800-000)"
+              className="pl-9"
+              maxLength={9}
+            />
+          </div>
+        </div>
+        <Button 
+          type="button" 
+          variant="secondary" 
+          onClick={buscarCep} 
+          disabled={isLoading || cep.replace(/\D/g, '').length !== 8}
+          className="shrink-0"
+        >
+          {isLoading ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : cepFound ? (
+            <Check className="h-4 w-4 text-green-600" />
+          ) : (
+            <Search className="h-4 w-4" />
+          )}
+        </Button>
       </div>
-      
-      {showDropdown && predictions.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg">
-          {predictions.map((prediction) => (
-            <button
-              key={prediction.place_id}
-              type="button"
-              onClick={() => handleSelectPrediction(prediction)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent transition-colors first:rounded-t-md last:rounded-b-md"
-            >
-              <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{prediction.description}</span>
-            </button>
-          ))}
+
+      {error && (
+        <p className="text-sm text-destructive">{error}</p>
+      )}
+
+      {/* Address found */}
+      {addressData && cepFound && (
+        <div className="space-y-3 rounded-lg border bg-muted/30 p-3">
+          <div className="text-sm">
+            <span className="font-medium">{addressData.logradouro}</span>
+            {addressData.bairro && <span className="text-muted-foreground"> - {addressData.bairro}</span>}
+          </div>
+          <div className="text-sm text-muted-foreground">
+            {addressData.cidade} - {addressData.estado}
+          </div>
+          
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="numero" className="text-xs">Número *</Label>
+              <Input
+                id="numero"
+                value={numero}
+                onChange={handleNumeroChange}
+                placeholder="Nº"
+                className="mt-1"
+              />
+            </div>
+            <div>
+              <Label htmlFor="complemento" className="text-xs">Complemento</Label>
+              <Input
+                id="complemento"
+                value={complemento}
+                onChange={handleComplementoChange}
+                placeholder="Apto, Bloco..."
+                className="mt-1"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Show current full address if exists */}
+      {value && !cepFound && (
+        <div className="text-xs text-muted-foreground">
+          Endereço atual: {value}
         </div>
       )}
     </div>

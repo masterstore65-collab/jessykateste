@@ -1,1 +1,7 @@
 project_id = "juiatnjwxytkgplpjwza"
+
+[functions.google-places]
+verify_jwt = false
+
+[functions.buscar-cep]
+verify_jwt = false
