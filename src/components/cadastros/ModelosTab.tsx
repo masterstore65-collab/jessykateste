@@ -10,8 +10,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { toast } from 'sonner';
-import { Plus, Pencil, Package, Search, Check, X, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Package, Search, Check, X, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Modelo = Tables<'modelos_avental'>;
@@ -19,6 +20,7 @@ type Modelo = Tables<'modelos_avental'>;
 export function ModelosTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(new Set());
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingModelo, setEditingModelo] = useState<Modelo | null>(null);
@@ -39,8 +41,8 @@ export function ModelosTab() {
       const { data, error } = await supabase
         .from('modelos_avental')
         .select('*')
-        .order('nome')
-        .order('gramatura');
+        .order('gramatura')
+        .order('nome');
       if (error) throw error;
       return data as Modelo[];
     },
@@ -55,6 +57,38 @@ export function ModelosTab() {
       m.gramatura?.toString().includes(term)
     );
   }, [modelos, searchTerm]);
+
+  // Agrupar por gramatura
+  const groupedModelos = useMemo(() => {
+    const groups = new Map<number, Modelo[]>();
+    filteredModelos.forEach(modelo => {
+      const gram = modelo.gramatura || 0;
+      if (!groups.has(gram)) {
+        groups.set(gram, []);
+      }
+      groups.get(gram)!.push(modelo);
+    });
+    // Ordenar por gramatura
+    return Array.from(groups.entries()).sort((a, b) => a[0] - b[0]);
+  }, [filteredModelos]);
+
+  const toggleGroup = (gramatura: number) => {
+    const newExpanded = new Set(expandedGroups);
+    if (newExpanded.has(gramatura)) {
+      newExpanded.delete(gramatura);
+    } else {
+      newExpanded.add(gramatura);
+    }
+    setExpandedGroups(newExpanded);
+  };
+
+  const expandAll = () => {
+    setExpandedGroups(new Set(groupedModelos.map(([gram]) => gram)));
+  };
+
+  const collapseAll = () => {
+    setExpandedGroups(new Set());
+  };
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -367,150 +401,206 @@ export function ModelosTab() {
               className="pl-9"
             />
           </div>
-          {isSomeSelected && (
-            <div className="flex gap-2 flex-wrap">
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => handleBulkActivate(true)}
-                disabled={bulkUpdateMutation.isPending}
-                className="text-green-600 border-green-600 hover:bg-green-50"
-              >
-                <Check className="mr-1 h-4 w-4" />
-                Ativar ({selectedIds.size})
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => handleBulkActivate(false)}
-                disabled={bulkUpdateMutation.isPending}
-                className="text-orange-600 border-orange-600 hover:bg-orange-50"
-              >
-                <X className="mr-1 h-4 w-4" />
-                Desativar ({selectedIds.size})
-              </Button>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button 
-                    variant="outline" 
-                    size="sm"
-                    disabled={bulkDeleteMutation.isPending}
-                    className="text-destructive border-destructive hover:bg-destructive/10"
-                  >
-                    <Trash2 className="mr-1 h-4 w-4" />
-                    Deletar ({selectedIds.size})
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Tem certeza que deseja deletar {selectedIds.size} modelo(s)? Esta ação não pode ser desfeita.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleBulkDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-                      Deletar
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          )}
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={expandAll}>
+              Expandir Todos
+            </Button>
+            <Button variant="outline" size="sm" onClick={collapseAll}>
+              Minimizar Todos
+            </Button>
+          </div>
         </div>
+        
+        {isSomeSelected && (
+          <div className="flex gap-2 flex-wrap">
+            <Button 
+              variant="outline" 
+              size="sm"
+              onClick={() => handleBulkActivate(true)}
+              disabled={bulkUpdateMutation.isPending}
+              className="text-green-600 border-green-600 hover:bg-green-50"
+            >
+              <Check className="mr-1 h-4 w-4" />
+              Ativar ({selectedIds.size})
+            </Button>
+            <Button 
+              variant="outline" 
+              size="sm"
+              onClick={() => handleBulkActivate(false)}
+              disabled={bulkUpdateMutation.isPending}
+              className="text-orange-600 border-orange-600 hover:bg-orange-50"
+            >
+              <X className="mr-1 h-4 w-4" />
+              Desativar ({selectedIds.size})
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  disabled={bulkDeleteMutation.isPending}
+                  className="text-destructive border-destructive hover:bg-destructive/10"
+                >
+                  <Trash2 className="mr-1 h-4 w-4" />
+                  Deletar ({selectedIds.size})
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Tem certeza que deseja deletar {selectedIds.size} modelo(s)? Esta ação não pode ser desfeita.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleBulkDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                    Deletar
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        )}
+
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
-        ) : filteredModelos.length === 0 ? (
+        ) : groupedModelos.length === 0 ? (
           <p className="text-muted-foreground">
             {searchTerm ? 'Nenhum modelo encontrado.' : 'Nenhum modelo cadastrado.'}
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[50px]">
-                    <Checkbox
-                      checked={isAllSelected}
-                      onCheckedChange={toggleSelectAll}
-                      aria-label="Selecionar todos"
-                    />
-                  </TableHead>
-                  <TableHead>Modelo</TableHead>
-                  <TableHead className="text-center">Gram.</TableHead>
-                  <TableHead className="text-right">Costura</TableHead>
-                  <TableHead className="text-right">Dobra</TableHead>
-                  <TableHead className="text-right">Cost. Enc.</TableHead>
-                  <TableHead className="text-right">Dobra Enc.</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[100px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredModelos.map((modelo) => (
-                  <TableRow key={modelo.id} className={selectedIds.has(modelo.id) ? 'bg-muted/50' : ''}>
-                    <TableCell>
-                      <Checkbox
-                        checked={selectedIds.has(modelo.id)}
-                        onCheckedChange={() => toggleSelect(modelo.id)}
-                        aria-label={`Selecionar ${modelo.nome}`}
-                      />
-                    </TableCell>
-                    <TableCell className="font-medium">{modelo.nome}</TableCell>
-                    <TableCell className="text-center">{modelo.gramatura || '-'}</TableCell>
-                    <TableCell className="text-right">
-                      R$ {Number(modelo.valor_costura).toFixed(2)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      R$ {Number(modelo.valor_dobra).toFixed(2)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      R$ {Number(modelo.valor_costura_encarregada).toFixed(2)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      R$ {Number(modelo.valor_dobra_encarregada).toFixed(2)}
-                    </TableCell>
-                    <TableCell>
-                      <span className={modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}>
-                        {modelo.ativo ? 'Ativo' : 'Inativo'}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex gap-1">
-                        <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                Tem certeza que deseja deletar o modelo "{modelo.nome} - G{modelo.gramatura}"? Esta ação não pode ser desfeita.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                              <AlertDialogAction 
-                                onClick={() => deleteMutation.mutate(modelo.id)}
-                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                              >
-                                Deletar
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+          <div className="space-y-2">
+            {groupedModelos.map(([gramatura, modelosGrupo]) => {
+              const isExpanded = expandedGroups.has(gramatura);
+              const groupSelectedCount = modelosGrupo.filter(m => selectedIds.has(m.id)).length;
+              const isAllGroupSelected = groupSelectedCount === modelosGrupo.length;
+              
+              const toggleGroupSelection = () => {
+                const newSelected = new Set(selectedIds);
+                if (isAllGroupSelected) {
+                  modelosGrupo.forEach(m => newSelected.delete(m.id));
+                } else {
+                  modelosGrupo.forEach(m => newSelected.add(m.id));
+                }
+                setSelectedIds(newSelected);
+              };
+
+              return (
+                <Collapsible key={gramatura} open={isExpanded} onOpenChange={() => toggleGroup(gramatura)}>
+                  <div className="rounded-lg border bg-card">
+                    <CollapsibleTrigger asChild>
+                      <div className="flex items-center justify-between p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                        <div className="flex items-center gap-3">
+                          <Checkbox
+                            checked={isAllGroupSelected}
+                            onCheckedChange={() => toggleGroupSelection()}
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Selecionar todos gramatura ${gramatura}`}
+                          />
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                          )}
+                          <span className="font-medium">
+                            Gramatura {gramatura || 'Sem gramatura'}
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            ({modelosGrupo.length} modelo{modelosGrupo.length !== 1 ? 's' : ''})
+                          </span>
+                        </div>
+                        {groupSelectedCount > 0 && (
+                          <span className="text-sm text-primary">
+                            {groupSelectedCount} selecionado{groupSelectedCount !== 1 ? 's' : ''}
+                          </span>
+                        )}
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="border-t overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="w-[50px]"></TableHead>
+                              <TableHead>Modelo</TableHead>
+                              <TableHead className="text-right">Costura</TableHead>
+                              <TableHead className="text-right">Dobra</TableHead>
+                              <TableHead className="text-right">Cost. Enc.</TableHead>
+                              <TableHead className="text-right">Dobra Enc.</TableHead>
+                              <TableHead>Status</TableHead>
+                              <TableHead className="w-[100px]"></TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {modelosGrupo.map((modelo) => (
+                              <TableRow key={modelo.id} className={selectedIds.has(modelo.id) ? 'bg-muted/50' : ''}>
+                                <TableCell>
+                                  <Checkbox
+                                    checked={selectedIds.has(modelo.id)}
+                                    onCheckedChange={() => toggleSelect(modelo.id)}
+                                    aria-label={`Selecionar ${modelo.nome}`}
+                                  />
+                                </TableCell>
+                                <TableCell className="font-medium">{modelo.nome}</TableCell>
+                                <TableCell className="text-right">
+                                  R$ {Number(modelo.valor_costura).toFixed(2)}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  R$ {Number(modelo.valor_dobra).toFixed(2)}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  R$ {Number(modelo.valor_costura_encarregada).toFixed(2)}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  R$ {Number(modelo.valor_dobra_encarregada).toFixed(2)}
+                                </TableCell>
+                                <TableCell>
+                                  <span className={modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}>
+                                    {modelo.ativo ? 'Ativo' : 'Inativo'}
+                                  </span>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex gap-1">
+                                    <Button variant="ghost" size="icon" onClick={() => handleEdit(modelo)}>
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <AlertDialog>
+                                      <AlertDialogTrigger asChild>
+                                        <Button variant="ghost" size="icon" className="text-destructive hover:text-destructive">
+                                          <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                      </AlertDialogTrigger>
+                                      <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                          <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
+                                          <AlertDialogDescription>
+                                            Tem certeza que deseja deletar o modelo "{modelo.nome} - G{modelo.gramatura}"? Esta ação não pode ser desfeita.
+                                          </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                          <AlertDialogAction 
+                                            onClick={() => deleteMutation.mutate(modelo.id)}
+                                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                          >
+                                            Deletar
+                                          </AlertDialogAction>
+                                        </AlertDialogFooter>
+                                      </AlertDialogContent>
+                                    </AlertDialog>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </CollapsibleContent>
+                  </div>
+                </Collapsible>
+              );
+            })}
           </div>
         )}
       </CardContent>
