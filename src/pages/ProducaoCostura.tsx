@@ -24,30 +24,13 @@ export default function ProducaoCostura() {
   const [observacoes, setObservacoes] = useState('');
   const [costureiraId, setCostureiraId] = useState('');
 
-  const isEncarregadaOrAdmin = role === 'encarregada' || role === 'admin';
+  const isEncarregada = role === 'encarregada';
 
-  // Buscar costureiras da equipe (para encarregada) ou todas (para admin)
+  // Buscar costureiras da equipe (para encarregada)
   const { data: costureiras = [] } = useQuery({
     queryKey: ['costureiras-equipe', user?.id, role],
     queryFn: async () => {
-      if (role === 'admin') {
-        // Admin pode ver todas as costureiras
-        const { data: roles, error: rolesError } = await supabase
-          .from('user_roles')
-          .select('user_id')
-          .eq('role', 'costureira');
-        
-        if (rolesError) throw rolesError;
-        if (!roles || roles.length === 0) return [];
-
-        const { data: profiles, error: profilesError } = await supabase
-          .from('profiles')
-          .select('id, nome')
-          .in('id', roles.map(r => r.user_id));
-        
-        if (profilesError) throw profilesError;
-        return profiles || [];
-      } else if (role === 'encarregada') {
+      if (role === 'encarregada') {
         // Encarregada vê apenas membros da sua equipe que são costureiras
         const { data: equipe, error: equipeError } = await supabase
           .from('equipes')
@@ -79,7 +62,7 @@ export default function ProducaoCostura() {
       }
       return [];
     },
-    enabled: !!user && isEncarregadaOrAdmin
+    enabled: !!user && isEncarregada
   });
 
   const { data: modelos } = useQuery({
@@ -192,8 +175,8 @@ export default function ProducaoCostura() {
     return <Navigate to="/auth" replace />;
   }
 
-  const allowedRoles = ['admin', 'encarregada', 'costureira'];
-  if (role && !allowedRoles.includes(role)) {
+  const allowedRoles = ['encarregada', 'costureira'];
+  if (!role || !allowedRoles.includes(role)) {
     return <Navigate to="/" replace />;
   }
 
@@ -212,7 +195,7 @@ export default function ProducaoCostura() {
           <CardContent>
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Seleção de costureira para encarregada/admin */}
-              {isEncarregadaOrAdmin && (
+              {isEncarregada && (
                 <div className="space-y-2">
                   <Label htmlFor="costureira">Costureira *</Label>
                   <Select value={costureiraId} onValueChange={setCostureiraId}>
@@ -325,7 +308,7 @@ export default function ProducaoCostura() {
             <CardTitle>Últimos Registros</CardTitle>
           </CardHeader>
           <CardContent>
-            {!queryUserId && isEncarregadaOrAdmin ? (
+            {!queryUserId && isEncarregada ? (
               <p className="text-center text-muted-foreground py-4">
                 Selecione uma costureira para ver os registros
               </p>

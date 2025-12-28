@@ -121,8 +121,8 @@ export default function ProducaoDobra() {
     return <Navigate to="/auth" replace />;
   }
 
-  const allowedRoles = ['admin', 'encarregada', 'funcionaria_dobra'];
-  if (role && !allowedRoles.includes(role)) {
+  const allowedRoles = ['encarregada', 'funcionaria_dobra'];
+  if (!role || !allowedRoles.includes(role)) {
     return <Navigate to="/" replace />;
   }
 

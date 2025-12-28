@@ -47,28 +47,28 @@ export default function Index() {
       title: 'Produção Costura', 
       desc: 'Registrar produção diária', 
       href: '/producao/costura',
-      roles: ['admin', 'encarregada', 'costureira']
+      roles: ['encarregada', 'costureira']
     },
     { 
       icon: Package, 
       title: 'Produção Dobra', 
       desc: 'Registrar dobra e embalagem', 
       href: '/producao/dobra',
-      roles: ['admin', 'encarregada', 'funcionaria_dobra']
+      roles: ['encarregada', 'funcionaria_dobra']
     },
     { 
       icon: Truck, 
       title: 'Controle Material', 
       desc: 'Entrega e recolhimento', 
       href: '/material',
-      roles: ['admin', 'encarregada']
+      roles: ['encarregada']
     },
     { 
       icon: AlertTriangle, 
       title: 'Perdas', 
       desc: 'Registrar material perdido', 
       href: '/perdas',
-      roles: ['admin', 'encarregada']
+      roles: ['encarregada']
     },
     { 
       icon: DollarSign, 
