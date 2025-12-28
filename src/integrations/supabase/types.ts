@@ -229,6 +229,7 @@ export type Database = {
           etapa: Database["public"]["Enums"]["production_stage"]
           funcionario_id: string
           id: string
+          lote_id: string | null
           observacoes: string | null
           periodo_fim: string
           periodo_inicio: string
@@ -244,6 +245,7 @@ export type Database = {
           etapa: Database["public"]["Enums"]["production_stage"]
           funcionario_id: string
           id?: string
+          lote_id?: string | null
           observacoes?: string | null
           periodo_fim: string
           periodo_inicio: string
@@ -259,6 +261,7 @@ export type Database = {
           etapa?: Database["public"]["Enums"]["production_stage"]
           funcionario_id?: string
           id?: string
+          lote_id?: string | null
           observacoes?: string | null
           periodo_fim?: string
           periodo_inicio?: string
@@ -267,7 +270,15 @@ export type Database = {
           updated_at?: string
           valor_total?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "pagamentos_lote_id_fkey"
+            columns: ["lote_id"]
+            isOneToOne: false
+            referencedRelation: "lotes"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       perdas: {
         Row: {
