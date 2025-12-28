@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,12 +9,13 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Plus, Pencil, Package } from 'lucide-react';
+import { Plus, Pencil, Package, Search } from 'lucide-react';
 import type { Tables } from '@/integrations/supabase/types';
 
 type Modelo = Tables<'modelos_avental'>;
 
 export function ModelosTab() {
+  const [searchTerm, setSearchTerm] = useState('');
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingModelo, setEditingModelo] = useState<Modelo | null>(null);
@@ -41,6 +42,16 @@ export function ModelosTab() {
       return data as Modelo[];
     },
   });
+
+  const filteredModelos = useMemo(() => {
+    if (!modelos) return [];
+    if (!searchTerm) return modelos;
+    const term = searchTerm.toLowerCase();
+    return modelos.filter(m => 
+      m.nome.toLowerCase().includes(term) || 
+      m.gramatura?.toString().includes(term)
+    );
+  }, [modelos, searchTerm]);
 
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -258,11 +269,22 @@ export function ModelosTab() {
           </DialogContent>
         </Dialog>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder="Buscar modelo por nome ou gramatura..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9"
+          />
+        </div>
         {isLoading ? (
           <p className="text-muted-foreground">Carregando...</p>
-        ) : modelos?.length === 0 ? (
-          <p className="text-muted-foreground">Nenhum modelo cadastrado.</p>
+        ) : filteredModelos.length === 0 ? (
+          <p className="text-muted-foreground">
+            {searchTerm ? 'Nenhum modelo encontrado.' : 'Nenhum modelo cadastrado.'}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <Table>
@@ -279,7 +301,7 @@ export function ModelosTab() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {modelos?.map((modelo) => (
+                {filteredModelos.map((modelo) => (
                   <TableRow key={modelo.id}>
                     <TableCell className="font-medium">{modelo.nome}</TableCell>
                     <TableCell className="text-center">{modelo.gramatura || '-'}</TableCell>
