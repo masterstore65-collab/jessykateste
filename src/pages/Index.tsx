@@ -15,6 +15,7 @@ import {
   Settings
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 
 export default function Index() {
   const { user, role, profile, loading, signOut } = useAuth();
@@ -45,10 +46,17 @@ export default function Index() {
   const menuItems = [
     { 
       icon: Scissors, 
+      title: 'Minha Produção', 
+      desc: 'Registrar e acompanhar ganhos', 
+      href: '/minha-producao',
+      roles: ['costureira']
+    },
+    { 
+      icon: Scissors, 
       title: 'Produção Costura', 
-      desc: 'Registrar produção diária', 
+      desc: 'Registrar produção da equipe', 
       href: '/producao/costura',
-      roles: ['encarregada', 'costureira']
+      roles: ['encarregada']
     },
     { 
       icon: Package, 
@@ -172,6 +180,13 @@ export default function Index() {
             </Link>
           ))}
         </div>
+
+        {/* Notificações de pedidos para admin */}
+        {role === 'admin' && (
+          <div className="mt-6">
+            <PedidosMaterialCard showOnlyPending={true} />
+          </div>
+        )}
 
         {visibleItems.length === 0 && role && (
           <Card>

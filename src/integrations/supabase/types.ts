@@ -292,6 +292,51 @@ export type Database = {
           },
         ]
       }
+      pedidos_material: {
+        Row: {
+          created_at: string
+          descricao: string
+          id: string
+          observacoes: string | null
+          quantidade: number
+          respondido_em: string | null
+          respondido_por: string | null
+          resposta_admin: string | null
+          solicitante_id: string
+          status: string
+          updated_at: string
+          urgente: boolean
+        }
+        Insert: {
+          created_at?: string
+          descricao: string
+          id?: string
+          observacoes?: string | null
+          quantidade?: number
+          respondido_em?: string | null
+          respondido_por?: string | null
+          resposta_admin?: string | null
+          solicitante_id: string
+          status?: string
+          updated_at?: string
+          urgente?: boolean
+        }
+        Update: {
+          created_at?: string
+          descricao?: string
+          id?: string
+          observacoes?: string | null
+          quantidade?: number
+          respondido_em?: string | null
+          respondido_por?: string | null
+          resposta_admin?: string | null
+          solicitante_id?: string
+          status?: string
+          updated_at?: string
+          urgente?: boolean
+        }
+        Relationships: []
+      }
       perdas: {
         Row: {
           created_at: string

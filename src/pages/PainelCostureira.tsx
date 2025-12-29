@@ -1,0 +1,598 @@
+import { useState, useMemo } from 'react';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { PageHeader } from '@/components/PageHeader';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { toast } from 'sonner';
+import { 
+  Loader2, 
+  Plus, 
+  Scissors, 
+  DollarSign, 
+  Package, 
+  TrendingUp, 
+  Calendar,
+  AlertCircle,
+  CheckCircle,
+  Clock,
+  Send
+} from 'lucide-react';
+import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+
+export default function PainelCostureira() {
+  const { user, role, loading: authLoading } = useAuth();
+  const queryClient = useQueryClient();
+  
+  // Form states
+  const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [modeloId, setModeloId] = useState('');
+  const [loteId, setLoteId] = useState('');
+  const [quantidade, setQuantidade] = useState('');
+  const [observacoes, setObservacoes] = useState('');
+  
+  // Material request states
+  const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
+  const [requestForm, setRequestForm] = useState({
+    descricao: '',
+    quantidade: '1',
+    urgente: false,
+    observacoes: '',
+  });
+
+  // Queries
+  const { data: modelos } = useQuery({
+    queryKey: ['modelos-avental'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('modelos_avental')
+        .select('*')
+        .eq('ativo', true)
+        .order('nome');
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: lotes } = useQuery({
+    queryKey: ['lotes-abertos'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('lotes')
+        .select('*')
+        .eq('status', 'aberto')
+        .order('semana', { ascending: true });
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: producoes, isLoading: loadingProducoes } = useQuery({
+    queryKey: ['minha-producao', user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('producao_costura')
+        .select(`
+          *,
+          modelo:modelos_avental(nome, valor_costura)
+        `)
+        .eq('costureira_id', user?.id)
+        .order('data', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user?.id,
+  });
+
+  const { data: meusPedidos, isLoading: loadingPedidos } = useQuery({
+    queryKey: ['meus-pedidos', user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('pedidos_material')
+        .select('*')
+        .eq('solicitante_id', user?.id)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user?.id,
+  });
+
+  // Calculations
+  const stats = useMemo(() => {
+    if (!producoes) return { hoje: 0, semana: 0, mes: 0, ganhoHoje: 0, ganhoSemana: 0, ganhoMes: 0 };
+
+    const now = new Date();
+    const hoje = format(now, 'yyyy-MM-dd');
+    const inicioSemana = startOfWeek(now, { weekStartsOn: 1 });
+    const fimSemana = endOfWeek(now, { weekStartsOn: 1 });
+    const inicioMes = startOfMonth(now);
+    const fimMes = endOfMonth(now);
+
+    let quantidadeHoje = 0, quantidadeSemana = 0, quantidadeMes = 0;
+    let ganhoHoje = 0, ganhoSemana = 0, ganhoMes = 0;
+
+    producoes.forEach(p => {
+      const dataProducao = new Date(p.data);
+      const valor = p.quantidade * (p.modelo?.valor_costura || 0);
+
+      if (p.data === hoje) {
+        quantidadeHoje += p.quantidade;
+        ganhoHoje += valor;
+      }
+      if (dataProducao >= inicioSemana && dataProducao <= fimSemana) {
+        quantidadeSemana += p.quantidade;
+        ganhoSemana += valor;
+      }
+      if (dataProducao >= inicioMes && dataProducao <= fimMes) {
+        quantidadeMes += p.quantidade;
+        ganhoMes += valor;
+      }
+    });
+
+    return { 
+      hoje: quantidadeHoje, 
+      semana: quantidadeSemana, 
+      mes: quantidadeMes,
+      ganhoHoje,
+      ganhoSemana,
+      ganhoMes
+    };
+  }, [producoes]);
+
+  // Mutations
+  const registrarProducaoMutation = useMutation({
+    mutationFn: async (values: { data: string; modelo_id: string; lote_id: string | null; quantidade: number; observacoes: string }) => {
+      const { error } = await supabase.from('producao_costura').insert({
+        costureira_id: user?.id,
+        modelo_id: values.modelo_id,
+        lote_id: values.lote_id || null,
+        data: values.data,
+        quantidade: values.quantidade,
+        observacoes: values.observacoes || null,
+        created_by: user?.id,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Produção registrada!');
+      queryClient.invalidateQueries({ queryKey: ['minha-producao'] });
+      setModeloId('');
+      setLoteId('');
+      setQuantidade('');
+      setObservacoes('');
+    },
+    onError: (error) => {
+      toast.error('Erro ao registrar: ' + error.message);
+    },
+  });
+
+  const solicitarMaterialMutation = useMutation({
+    mutationFn: async (values: typeof requestForm) => {
+      const { error } = await supabase.from('pedidos_material').insert({
+        solicitante_id: user?.id,
+        descricao: values.descricao,
+        quantidade: parseInt(values.quantidade) || 1,
+        urgente: values.urgente,
+        observacoes: values.observacoes || null,
+      } as any);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Pedido enviado! O administrador será notificado.');
+      queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
+      setRequestForm({ descricao: '', quantidade: '1', urgente: false, observacoes: '' });
+      setIsRequestDialogOpen(false);
+    },
+    onError: (error) => {
+      toast.error('Erro ao enviar pedido: ' + error.message);
+    },
+  });
+
+  const handleSubmitProducao = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modeloId || !quantidade) {
+      toast.error('Preencha modelo e quantidade');
+      return;
+    }
+    registrarProducaoMutation.mutate({
+      data,
+      modelo_id: modeloId,
+      lote_id: loteId || null,
+      quantidade: parseInt(quantidade),
+      observacoes,
+    });
+  };
+
+  const handleSubmitRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requestForm.descricao) {
+      toast.error('Descreva o material necessário');
+      return;
+    }
+    solicitarMaterialMutation.mutate(requestForm);
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'pendente':
+        return <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200"><Clock className="h-3 w-3 mr-1" />Pendente</Badge>;
+      case 'aprovado':
+        return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200"><CheckCircle className="h-3 w-3 mr-1" />Aprovado</Badge>;
+      case 'recusado':
+        return <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200"><AlertCircle className="h-3 w-3 mr-1" />Recusado</Badge>;
+      case 'entregue':
+        return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200"><Package className="h-3 w-3 mr-1" />Entregue</Badge>;
+      default:
+        return <Badge variant="outline">{status}</Badge>;
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  if (role !== 'costureira') {
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <PageHeader title="Minha Produção" subtitle="Registre e acompanhe sua produção" />
+
+      <main className="container py-6 space-y-6">
+        {/* Cards de resumo */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Scissors className="h-4 w-4 text-primary" />
+                Produção Hoje
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold">{stats.hoje}</p>
+              <p className="text-sm text-muted-foreground">peças</p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <TrendingUp className="h-4 w-4 text-primary" />
+                Esta Semana
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold">{stats.semana}</p>
+              <p className="text-sm text-muted-foreground">peças</p>
+            </CardContent>
+          </Card>
+
+          <Card className="sm:col-span-2 lg:col-span-1">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <DollarSign className="h-4 w-4 text-green-600" />
+                Ganhos do Mês
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-3xl font-bold text-green-600">
+                R$ {stats.ganhoMes.toFixed(2)}
+              </p>
+              <p className="text-sm text-muted-foreground">{stats.mes} peças</p>
+            </CardContent>
+          </Card>
+        </div>
+
+        <Tabs defaultValue="registrar" className="w-full">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="registrar">Registrar</TabsTrigger>
+            <TabsTrigger value="historico">Histórico</TabsTrigger>
+            <TabsTrigger value="material">Material</TabsTrigger>
+          </TabsList>
+
+          {/* Tab Registrar */}
+          <TabsContent value="registrar">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Plus className="h-5 w-5" />
+                  Registrar Produção
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSubmitProducao} className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="data">Data</Label>
+                      <Input
+                        id="data"
+                        type="date"
+                        value={data}
+                        onChange={(e) => setData(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="lote">Lote</Label>
+                      <Select value={loteId} onValueChange={setLoteId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Selecione o lote" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {lotes?.map((lote) => (
+                            <SelectItem key={lote.id} value={lote.id}>
+                              Lote {lote.semana.toString().padStart(2, '0')}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label htmlFor="modelo">Modelo *</Label>
+                      <Select value={modeloId} onValueChange={setModeloId}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Selecione o modelo" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {modelos?.map((modelo) => (
+                            <SelectItem key={modelo.id} value={modelo.id}>
+                              {modelo.nome} (R$ {modelo.valor_costura.toFixed(2)})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="quantidade">Quantidade *</Label>
+                      <Input
+                        id="quantidade"
+                        type="number"
+                        min="1"
+                        value={quantidade}
+                        onChange={(e) => setQuantidade(e.target.value)}
+                        placeholder="0"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="observacoes">Observações</Label>
+                    <Textarea
+                      id="observacoes"
+                      value={observacoes}
+                      onChange={(e) => setObservacoes(e.target.value)}
+                      placeholder="Opcional"
+                      rows={2}
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={registrarProducaoMutation.isPending}>
+                    {registrarProducaoMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    ) : (
+                      <Scissors className="h-4 w-4 mr-2" />
+                    )}
+                    Registrar Produção
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Prévia do ganho */}
+            {modeloId && quantidade && (
+              <Card className="mt-4 border-green-200 bg-green-50/50">
+                <CardContent className="py-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm text-muted-foreground">Valor estimado:</span>
+                    <span className="text-xl font-bold text-green-600">
+                      R$ {(parseInt(quantidade) * (modelos?.find(m => m.id === modeloId)?.valor_costura || 0)).toFixed(2)}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </TabsContent>
+
+          {/* Tab Histórico */}
+          <TabsContent value="historico">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Calendar className="h-5 w-5" />
+                  Histórico de Produção
+                </CardTitle>
+                <CardDescription>
+                  Seus registros de produção e ganhos
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {loadingProducoes ? (
+                  <div className="flex justify-center py-8">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : !producoes || producoes.length === 0 ? (
+                  <p className="text-center text-muted-foreground py-8">
+                    Nenhuma produção registrada
+                  </p>
+                ) : (
+                  <div className="border rounded-md overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Data</TableHead>
+                          <TableHead>Modelo</TableHead>
+                          <TableHead className="text-right">Qtd</TableHead>
+                          <TableHead className="text-right">Valor</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {producoes.map((prod) => (
+                          <TableRow key={prod.id}>
+                            <TableCell>
+                              {format(new Date(prod.data), 'dd/MM/yyyy', { locale: ptBR })}
+                            </TableCell>
+                            <TableCell>{prod.modelo?.nome || '-'}</TableCell>
+                            <TableCell className="text-right">{prod.quantidade}</TableCell>
+                            <TableCell className="text-right font-semibold text-green-600">
+                              R$ {(prod.quantidade * (prod.modelo?.valor_costura || 0)).toFixed(2)}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Tab Material */}
+          <TabsContent value="material">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <Package className="h-5 w-5" />
+                    Pedidos de Material
+                  </CardTitle>
+                  <CardDescription>
+                    Solicite materiais que você precisa
+                  </CardDescription>
+                </div>
+                <Dialog open={isRequestDialogOpen} onOpenChange={setIsRequestDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button>
+                      <Plus className="h-4 w-4 mr-2" />
+                      Novo Pedido
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Solicitar Material</DialogTitle>
+                    </DialogHeader>
+                    <form onSubmit={handleSubmitRequest} className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="descricao">O que você precisa? *</Label>
+                        <Input
+                          id="descricao"
+                          value={requestForm.descricao}
+                          onChange={(e) => setRequestForm({ ...requestForm, descricao: e.target.value })}
+                          placeholder="Ex: Linha branca, agulha, etc."
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="req-quantidade">Quantidade</Label>
+                        <Input
+                          id="req-quantidade"
+                          type="number"
+                          min="1"
+                          value={requestForm.quantidade}
+                          onChange={(e) => setRequestForm({ ...requestForm, quantidade: e.target.value })}
+                        />
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Switch
+                          id="urgente"
+                          checked={requestForm.urgente}
+                          onCheckedChange={(checked) => setRequestForm({ ...requestForm, urgente: checked })}
+                        />
+                        <Label htmlFor="urgente" className="text-sm">É urgente</Label>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="req-obs">Observações</Label>
+                        <Textarea
+                          id="req-obs"
+                          value={requestForm.observacoes}
+                          onChange={(e) => setRequestForm({ ...requestForm, observacoes: e.target.value })}
+                          placeholder="Detalhes adicionais..."
+                          rows={2}
+                        />
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setIsRequestDialogOpen(false)}>
+                          Cancelar
+                        </Button>
+                        <Button type="submit" disabled={solicitarMaterialMutation.isPending}>
+                          {solicitarMaterialMutation.isPending ? (
+                            <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                          ) : (
+                            <Send className="h-4 w-4 mr-2" />
+                          )}
+                          Enviar Pedido
+                        </Button>
+                      </div>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+              </CardHeader>
+              <CardContent>
+                {loadingPedidos ? (
+                  <div className="flex justify-center py-8">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  </div>
+                ) : !meusPedidos || meusPedidos.length === 0 ? (
+                  <p className="text-center text-muted-foreground py-8">
+                    Nenhum pedido de material ainda
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {meusPedidos.map((pedido: any) => (
+                      <div
+                        key={pedido.id}
+                        className="flex items-start justify-between rounded-lg border p-4"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium">{pedido.descricao}</p>
+                            {pedido.urgente && (
+                              <Badge variant="destructive" className="text-xs">Urgente</Badge>
+                            )}
+                          </div>
+                          <p className="text-sm text-muted-foreground">
+                            Qtd: {pedido.quantidade} • {format(new Date(pedido.created_at), 'dd/MM/yyyy HH:mm', { locale: ptBR })}
+                          </p>
+                          {pedido.resposta_admin && (
+                            <p className="text-sm text-muted-foreground mt-2">
+                              <strong>Resposta:</strong> {pedido.resposta_admin}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          {getStatusBadge(pedido.status)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
