@@ -12,7 +12,8 @@ import {
   BarChart3,
   LogOut,
   Loader2,
-  Settings
+  Settings,
+  PackageOpen
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
@@ -46,13 +47,20 @@ export default function Index() {
 
   const menuItems = [
     { 
-      icon: Scissors, 
-      title: 'Minha Produção', 
-      desc: 'Registrar e acompanhar ganhos', 
-      href: '/minha-producao',
+      icon: PackageOpen, 
+      title: 'Pedidos de Material', 
+      desc: 'Solicitar materiais que precisa', 
+      href: '/painel-costureira?tab=material',
       roles: ['costureira']
     },
     { 
+      icon: Scissors, 
+      title: 'Minha Produção', 
+      desc: 'Registrar e acompanhar ganhos', 
+      href: '/painel-costureira',
+      roles: ['costureira']
+    },
+    {
       icon: Scissors, 
       title: 'Produção Costura', 
       desc: 'Registrar produção da equipe', 
