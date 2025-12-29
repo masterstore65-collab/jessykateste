@@ -6,7 +6,6 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
-import NotFound from "./pages/NotFound";
 import ProducaoCostura from "./pages/ProducaoCostura";
 import ProducaoDobra from "./pages/ProducaoDobra";
 import ControleMaterial from "./pages/ControleMaterial";
@@ -16,6 +15,8 @@ import Relatorios from "./pages/Relatorios";
 import Equipes from "./pages/Equipes";
 import Cadastros from "./pages/Cadastros";
 import ColetaMotorista from "./pages/ColetaMotorista";
+import PainelCostureira from "./pages/PainelCostureira";
+import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
 
@@ -38,6 +39,7 @@ const App = () => (
             <Route path="/equipes" element={<Equipes />} />
             <Route path="/cadastros" element={<Cadastros />} />
             <Route path="/coleta" element={<ColetaMotorista />} />
+            <Route path="/minha-producao" element={<PainelCostureira />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
