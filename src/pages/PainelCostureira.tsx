@@ -27,13 +27,14 @@ import {
   AlertCircle,
   CheckCircle,
   Clock,
-  Send
+  Send,
+  MessageCircle
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
 export default function PainelCostureira() {
-  const { user, role, loading: authLoading } = useAuth();
+  const { user, role, profile, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   
   // Form states
@@ -45,6 +46,8 @@ export default function PainelCostureira() {
   
   // Material request states
   const [isRequestDialogOpen, setIsRequestDialogOpen] = useState(false);
+  const [showSuccessDialog, setShowSuccessDialog] = useState(false);
+  const [lastRequest, setLastRequest] = useState<{ descricao: string; quantidade: string; urgente: boolean } | null>(null);
   const [requestForm, setRequestForm] = useState({
     descricao: '',
     quantidade: '1',
@@ -108,6 +111,20 @@ export default function PainelCostureira() {
       return data;
     },
     enabled: !!user?.id,
+  });
+
+  // Buscar número do WhatsApp do admin
+  const { data: whatsappConfig } = useQuery({
+    queryKey: ['whatsapp-config'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('configuracoes')
+        .select('valor')
+        .eq('chave', 'whatsapp_admin')
+        .maybeSingle();
+      if (error) return null;
+      return data?.valor || null;
+    },
   });
 
   // Calculations
@@ -189,17 +206,35 @@ export default function PainelCostureira() {
         observacoes: values.observacoes || null,
       } as any);
       if (error) throw error;
+      return values;
     },
-    onSuccess: () => {
-      toast.success('Pedido enviado! O administrador será notificado.');
+    onSuccess: (values) => {
       queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
+      setLastRequest({ descricao: values.descricao, quantidade: values.quantidade, urgente: values.urgente });
       setRequestForm({ descricao: '', quantidade: '1', urgente: false, observacoes: '' });
       setIsRequestDialogOpen(false);
+      setShowSuccessDialog(true);
     },
     onError: (error) => {
       toast.error('Erro ao enviar pedido: ' + error.message);
     },
   });
+
+  const handleSendWhatsApp = () => {
+    if (!whatsappConfig || !lastRequest) return;
+    
+    const userName = profile?.nome || 'Costureira';
+    
+    const urgenciaText = lastRequest.urgente ? '🚨 *URGENTE*\n' : '';
+    const message = `${urgenciaText}📦 *Pedido de Material*\n\n👤 De: ${userName}\n📋 Material: ${lastRequest.descricao}\n🔢 Quantidade: ${lastRequest.quantidade}\n\n_Enviado pelo Sistema de Gestão_`;
+    
+    const encodedMessage = encodeURIComponent(message);
+    const whatsappUrl = `https://api.whatsapp.com/send?phone=${whatsappConfig}&text=${encodedMessage}`;
+    
+    window.open(whatsappUrl, '_blank');
+    setShowSuccessDialog(false);
+    toast.success('WhatsApp aberto!');
+  };
 
   const handleSubmitProducao = (e: React.FormEvent) => {
     e.preventDefault();
@@ -592,6 +627,50 @@ export default function PainelCostureira() {
             </Card>
           </TabsContent>
         </Tabs>
+
+        {/* Dialog de sucesso com opção WhatsApp */}
+        <Dialog open={showSuccessDialog} onOpenChange={setShowSuccessDialog}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-green-600">
+                <CheckCircle className="h-6 w-6" />
+                Pedido Enviado!
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="p-4 bg-muted rounded-lg space-y-2">
+                <p className="font-medium">{lastRequest?.descricao}</p>
+                <p className="text-sm text-muted-foreground">
+                  Quantidade: {lastRequest?.quantidade}
+                  {lastRequest?.urgente && <Badge variant="destructive" className="ml-2">Urgente</Badge>}
+                </p>
+              </div>
+              
+              <p className="text-sm text-muted-foreground">
+                Seu pedido foi registrado no sistema. O administrador será notificado.
+              </p>
+
+              <div className="flex flex-col gap-2">
+                {whatsappConfig && (
+                  <Button 
+                    onClick={handleSendWhatsApp}
+                    className="bg-green-600 hover:bg-green-700 w-full"
+                  >
+                    <MessageCircle className="h-4 w-4 mr-2" />
+                    Enviar via WhatsApp
+                  </Button>
+                )}
+                <Button 
+                  variant="outline" 
+                  onClick={() => setShowSuccessDialog(false)}
+                  className="w-full"
+                >
+                  Fechar
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </main>
     </div>
   );
