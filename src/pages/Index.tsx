@@ -50,14 +50,14 @@ export default function Index() {
       icon: PackageOpen, 
       title: 'Pedidos de Material', 
       desc: 'Solicitar materiais que precisa', 
-      href: '/painel-costureira?tab=material',
+      href: '/minha-producao?tab=material',
       roles: ['costureira']
     },
     { 
       icon: Scissors, 
       title: 'Minha Produção', 
       desc: 'Registrar e acompanhar ganhos', 
-      href: '/painel-costureira',
+      href: '/minha-producao',
       roles: ['costureira']
     },
     {
