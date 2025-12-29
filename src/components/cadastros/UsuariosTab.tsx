@@ -155,6 +155,37 @@ export function UsuariosTab() {
 
   const updateProfileMutation = useMutation({
     mutationFn: async ({ id, data }: { id: string; data: typeof formData }) => {
+      let bairroIdToSave = data.bairro_id || null;
+
+      // Se não selecionou bairro manualmente mas tem endereço, extrair e criar/associar
+      if (!bairroIdToSave && data.endereco) {
+        const extractedBairro = extractBairroFromEndereco(data.endereco);
+        if (extractedBairro) {
+          // Verificar se já existe
+          const { data: existingBairro } = await supabase
+            .from('bairros')
+            .select('id')
+            .ilike('nome', extractedBairro.trim())
+            .maybeSingle();
+
+          if (existingBairro) {
+            bairroIdToSave = existingBairro.id;
+          } else {
+            // Criar novo bairro
+            const { data: newBairro, error: insertError } = await supabase
+              .from('bairros')
+              .insert({ nome: extractedBairro.trim(), ativo: true })
+              .select('id')
+              .single();
+            if (insertError) {
+              console.error('Erro ao criar bairro:', insertError);
+            } else if (newBairro) {
+              bairroIdToSave = newBairro.id;
+            }
+          }
+        }
+      }
+
       const { error: profileError } = await supabase
         .from('profiles')
         .update({
@@ -162,7 +193,7 @@ export function UsuariosTab() {
           telefone: data.telefone || null,
           pix_chave: data.pix_chave || null,
           endereco: data.endereco || null,
-          bairro_id: data.bairro_id || null,
+          bairro_id: bairroIdToSave,
         } as any)
         .eq('id', id);
       if (profileError) throw profileError;
@@ -190,6 +221,7 @@ export function UsuariosTab() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['users-with-roles'] });
+      queryClient.invalidateQueries({ queryKey: ['bairros'] });
       toast.success('Usuário atualizado!');
       resetForm();
     },
