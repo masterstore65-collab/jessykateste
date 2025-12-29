@@ -28,7 +28,9 @@ import {
   CheckCircle,
   Clock,
   Send,
-  MessageCircle
+  MessageCircle,
+  Pencil,
+  Trash2
 } from 'lucide-react';
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -51,6 +53,14 @@ export default function PainelCostureira() {
   const [showSuccessDialog, setShowSuccessDialog] = useState(false);
   const [lastRequest, setLastRequest] = useState<{ descricao: string; quantidade: string; urgente: boolean } | null>(null);
   const [requestForm, setRequestForm] = useState({
+    descricao: '',
+    quantidade: '1',
+    urgente: false,
+    observacoes: '',
+  });
+  const [editingPedido, setEditingPedido] = useState<any>(null);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [editForm, setEditForm] = useState({
     descricao: '',
     quantidade: '1',
     urgente: false,
@@ -222,6 +232,47 @@ export default function PainelCostureira() {
     },
   });
 
+  const editarPedidoMutation = useMutation({
+    mutationFn: async (values: { id: string; descricao: string; quantidade: number; urgente: boolean; observacoes: string }) => {
+      const { error } = await supabase
+        .from('pedidos_material')
+        .update({
+          descricao: values.descricao,
+          quantidade: values.quantidade,
+          urgente: values.urgente,
+          observacoes: values.observacoes || null,
+        })
+        .eq('id', values.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Pedido atualizado!');
+      queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
+      setIsEditDialogOpen(false);
+      setEditingPedido(null);
+    },
+    onError: (error) => {
+      toast.error('Erro ao atualizar: ' + error.message);
+    },
+  });
+
+  const deletarPedidoMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase
+        .from('pedidos_material')
+        .delete()
+        .eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success('Pedido excluído!');
+      queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
+    },
+    onError: (error) => {
+      toast.error('Erro ao excluir: ' + error.message);
+    },
+  });
+
   const handleSendWhatsApp = () => {
     if (!whatsappConfig || !lastRequest) return;
     
@@ -260,6 +311,38 @@ export default function PainelCostureira() {
       return;
     }
     solicitarMaterialMutation.mutate(requestForm);
+  };
+
+  const handleEditPedido = (pedido: any) => {
+    setEditingPedido(pedido);
+    setEditForm({
+      descricao: pedido.descricao,
+      quantidade: pedido.quantidade.toString(),
+      urgente: pedido.urgente,
+      observacoes: pedido.observacoes || '',
+    });
+    setIsEditDialogOpen(true);
+  };
+
+  const handleSubmitEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editForm.descricao || !editingPedido) {
+      toast.error('Descreva o material necessário');
+      return;
+    }
+    editarPedidoMutation.mutate({
+      id: editingPedido.id,
+      descricao: editForm.descricao,
+      quantidade: parseInt(editForm.quantidade) || 1,
+      urgente: editForm.urgente,
+      observacoes: editForm.observacoes,
+    });
+  };
+
+  const handleDeletePedido = (id: string) => {
+    if (window.confirm('Tem certeza que deseja excluir este pedido?')) {
+      deletarPedidoMutation.mutate(id);
+    }
   };
 
   const getStatusBadge = (status: string) => {
@@ -602,7 +685,7 @@ export default function PainelCostureira() {
                         key={pedido.id}
                         className="flex items-start justify-between rounded-lg border p-4"
                       >
-                        <div className="space-y-1">
+                        <div className="space-y-1 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="font-medium">{pedido.descricao}</p>
                             {pedido.urgente && (
@@ -618,7 +701,29 @@ export default function PainelCostureira() {
                             </p>
                           )}
                         </div>
-                        <div>
+                        <div className="flex items-center gap-2">
+                          {pedido.status === 'pendente' && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleEditPedido(pedido)}
+                                title="Editar pedido"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleDeletePedido(pedido.id)}
+                                disabled={deletarPedidoMutation.isPending}
+                                title="Excluir pedido"
+                                className="text-destructive hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </>
+                          )}
                           {getStatusBadge(pedido.status)}
                         </div>
                       </div>
@@ -671,6 +776,68 @@ export default function PainelCostureira() {
                 </Button>
               </div>
             </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog de edição de pedido */}
+        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Editar Pedido</DialogTitle>
+            </DialogHeader>
+            <form onSubmit={handleSubmitEdit} className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="edit-descricao">O que você precisa? *</Label>
+                <Input
+                  id="edit-descricao"
+                  value={editForm.descricao}
+                  onChange={(e) => setEditForm({ ...editForm, descricao: e.target.value })}
+                  placeholder="Ex: Linha branca, agulha, etc."
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-quantidade">Quantidade</Label>
+                <Input
+                  id="edit-quantidade"
+                  type="number"
+                  min="1"
+                  value={editForm.quantidade}
+                  onChange={(e) => setEditForm({ ...editForm, quantidade: e.target.value })}
+                />
+              </div>
+              <div className="flex items-center space-x-2">
+                <Switch
+                  id="edit-urgente"
+                  checked={editForm.urgente}
+                  onCheckedChange={(checked) => setEditForm({ ...editForm, urgente: checked })}
+                />
+                <Label htmlFor="edit-urgente" className="text-sm">É urgente</Label>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-obs">Observações</Label>
+                <Textarea
+                  id="edit-obs"
+                  value={editForm.observacoes}
+                  onChange={(e) => setEditForm({ ...editForm, observacoes: e.target.value })}
+                  placeholder="Detalhes adicionais..."
+                  rows={2}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+                  Cancelar
+                </Button>
+                <Button type="submit" disabled={editarPedidoMutation.isPending}>
+                  {editarPedidoMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <Pencil className="h-4 w-4 mr-2" />
+                  )}
+                  Salvar
+                </Button>
+              </div>
+            </form>
           </DialogContent>
         </Dialog>
       </main>
