@@ -2,6 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { 
   Scissors, 
   Package, 
@@ -13,11 +14,14 @@ import {
   LogOut,
   Loader2,
   Settings,
-  PackageOpen
+  PackageOpen,
+  Bell
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function Index() {
   const { user, role, profile, loading, signOut } = useAuth();
@@ -45,13 +49,33 @@ export default function Index() {
     return role ? labels[role] || role : 'Sem função definida';
   };
 
+  // Buscar pedidos atualizados para costureira
+  const { data: pedidosAtualizados } = useQuery({
+    queryKey: ['pedidos-atualizados', user?.id],
+    queryFn: async () => {
+      if (!user?.id || role !== 'costureira') return 0;
+      
+      const { count, error } = await supabase
+        .from('pedidos_material')
+        .select('*', { count: 'exact', head: true })
+        .eq('solicitante_id', user.id)
+        .in('status', ['aprovado', 'recusado', 'entregue'])
+        .not('respondido_em', 'is', null);
+      
+      if (error) throw error;
+      return count || 0;
+    },
+    enabled: role === 'costureira' && !!user?.id,
+  });
+
   const menuItems = [
     { 
       icon: PackageOpen, 
       title: 'Pedidos de Material', 
       desc: 'Solicitar materiais que precisa', 
       href: '/minha-producao?tab=material',
-      roles: ['costureira']
+      roles: ['costureira'],
+      badge: role === 'costureira' && pedidosAtualizados && pedidosAtualizados > 0 ? pedidosAtualizados : null
     },
     { 
       icon: Scissors, 
@@ -180,6 +204,12 @@ export default function Index() {
                       <item.icon className="h-5 w-5 text-primary" />
                     </div>
                     <CardTitle className="text-base">{item.title}</CardTitle>
+                    {'badge' in item && item.badge && (
+                      <Badge variant="destructive" className="ml-auto flex items-center gap-1">
+                        <Bell className="h-3 w-3" />
+                        {item.badge}
+                      </Badge>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent>
