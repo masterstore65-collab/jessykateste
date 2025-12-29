@@ -53,11 +53,19 @@ export default function PainelCostureira() {
   const [showSuccessDialog, setShowSuccessDialog] = useState(false);
   const [lastRequest, setLastRequest] = useState<{ descricao: string; quantidade: string; urgente: boolean } | null>(null);
   const [requestForm, setRequestForm] = useState({
+    tipoMaterial: '',
     descricao: '',
     quantidade: '1',
     urgente: false,
     observacoes: '',
   });
+
+  const tiposMaterial = [
+    { value: 'fio', label: 'Fio' },
+    { value: 'lastex', label: 'Lastex' },
+    { value: 'tira', label: 'Tira' },
+    { value: 'avental', label: 'Avental' },
+  ];
   const [editingPedido, setEditingPedido] = useState<any>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -210,20 +218,23 @@ export default function PainelCostureira() {
 
   const solicitarMaterialMutation = useMutation({
     mutationFn: async (values: typeof requestForm) => {
+      const descricaoCompleta = values.tipoMaterial 
+        ? `${tiposMaterial.find(t => t.value === values.tipoMaterial)?.label || values.tipoMaterial}${values.descricao ? ` - ${values.descricao}` : ''}`
+        : values.descricao;
       const { error } = await supabase.from('pedidos_material').insert({
         solicitante_id: user?.id,
-        descricao: values.descricao,
+        descricao: descricaoCompleta,
         quantidade: parseInt(values.quantidade) || 1,
         urgente: values.urgente,
         observacoes: values.observacoes || null,
       } as any);
       if (error) throw error;
-      return values;
+      return { ...values, descricao: descricaoCompleta };
     },
     onSuccess: (values) => {
       queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
       setLastRequest({ descricao: values.descricao, quantidade: values.quantidade, urgente: values.urgente });
-      setRequestForm({ descricao: '', quantidade: '1', urgente: false, observacoes: '' });
+      setRequestForm({ tipoMaterial: '', descricao: '', quantidade: '1', urgente: false, observacoes: '' });
       setIsRequestDialogOpen(false);
       setShowSuccessDialog(true);
     },
@@ -306,8 +317,8 @@ export default function PainelCostureira() {
 
   const handleSubmitRequest = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!requestForm.descricao) {
-      toast.error('Descreva o material necessário');
+    if (!requestForm.tipoMaterial) {
+      toast.error('Selecione o tipo de material');
       return;
     }
     solicitarMaterialMutation.mutate(requestForm);
@@ -615,13 +626,30 @@ export default function PainelCostureira() {
                     </DialogHeader>
                     <form onSubmit={handleSubmitRequest} className="space-y-4">
                       <div className="space-y-2">
-                        <Label htmlFor="descricao">O que você precisa? *</Label>
+                        <Label htmlFor="tipoMaterial">Tipo de Material *</Label>
+                        <Select 
+                          value={requestForm.tipoMaterial} 
+                          onValueChange={(value) => setRequestForm({ ...requestForm, tipoMaterial: value })}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Selecione o material" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {tiposMaterial.map((tipo) => (
+                              <SelectItem key={tipo.value} value={tipo.value}>
+                                {tipo.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="descricao">Detalhes (opcional)</Label>
                         <Input
                           id="descricao"
                           value={requestForm.descricao}
                           onChange={(e) => setRequestForm({ ...requestForm, descricao: e.target.value })}
-                          placeholder="Ex: Linha branca, agulha, etc."
-                          required
+                          placeholder="Ex: cor branca, tamanho específico..."
                         />
                       </div>
                       <div className="space-y-2">
