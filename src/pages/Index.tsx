@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
+import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
 
 export default function Index() {
   const { user, role, profile, loading, signOut } = useAuth();
@@ -181,10 +182,11 @@ export default function Index() {
           ))}
         </div>
 
-        {/* Notificações de pedidos para admin */}
+        {/* Notificações de pedidos e configurações para admin */}
         {role === 'admin' && (
-          <div className="mt-6">
+          <div className="mt-6 space-y-4">
             <PedidosMaterialCard showOnlyPending={true} />
+            <ConfiguracoesCard />
           </div>
         )}
 
