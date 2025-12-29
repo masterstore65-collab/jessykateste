@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -35,7 +35,9 @@ import { ptBR } from 'date-fns/locale';
 
 export default function PainelCostureira() {
   const { user, role, profile, loading: authLoading } = useAuth();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const defaultTab = searchParams.get('tab') || 'registrar';
   
   // Form states
   const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
@@ -340,7 +342,7 @@ export default function PainelCostureira() {
           </Card>
         </div>
 
-        <Tabs defaultValue="registrar" className="w-full">
+        <Tabs defaultValue={defaultTab} className="w-full">
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="registrar">Registrar</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
