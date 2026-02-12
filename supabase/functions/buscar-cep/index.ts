@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
 serve(async (req) => {
@@ -11,32 +11,36 @@ serve(async (req) => {
   }
 
   try {
-    const { cep } = await req.json();
-    
-    // Remove caracteres não numéricos
-    const cepLimpo = cep?.replace(/\D/g, '');
+    const body = await req.json();
+    const { cep } = body;
 
-    if (!cepLimpo || cepLimpo.length !== 8) {
+    // Input validation
+    if (typeof cep !== "string") {
       return new Response(
-        JSON.stringify({ error: "CEP deve ter 8 dígitos" }),
+        JSON.stringify({ error: "CEP inválido" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    console.log(`Buscando CEP: ${cepLimpo}`);
+    // Remove caracteres não numéricos
+    const cepLimpo = cep.replace(/\D/g, '');
+
+    if (cepLimpo.length !== 8 || !/^\d{8}$/.test(cepLimpo)) {
+      return new Response(
+        JSON.stringify({ error: "CEP deve ter 8 dígitos numéricos" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     const response = await fetch(`https://viacep.com.br/ws/${cepLimpo}/json/`);
     const data = await response.json();
 
     if (data.erro) {
-      console.log(`CEP não encontrado: ${cepLimpo}`);
       return new Response(
         JSON.stringify({ error: "CEP não encontrado" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-
-    console.log(`CEP encontrado: ${JSON.stringify(data)}`);
 
     return new Response(
       JSON.stringify({
