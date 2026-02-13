@@ -17,7 +17,7 @@ import {
   PackageOpen,
   Bell
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
 import { UsuariosPendentesCard } from '@/components/admin/UsuariosPendentesCard';
@@ -26,6 +26,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export default function Index() {
   const { user, role, profile, loading, signOut } = useAuth();
+  const navigate = useNavigate();
 
   if (loading) {
     return (
@@ -169,9 +170,12 @@ export default function Index() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="hidden text-sm text-muted-foreground sm:block">
+            <Button variant="ghost" size="sm" onClick={() => navigate('/meu-perfil')} className="hidden sm:flex text-sm text-muted-foreground">
               {profile?.nome || user.email}
-            </span>
+            </Button>
+            <Button variant="ghost" size="icon" onClick={() => navigate('/meu-perfil')} className="sm:hidden">
+              <Settings className="h-5 w-5" />
+            </Button>
             <Button variant="ghost" size="icon" onClick={signOut}>
               <LogOut className="h-5 w-5" />
             </Button>
