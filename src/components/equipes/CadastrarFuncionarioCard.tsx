@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { UserPlus, Loader2 } from 'lucide-react';
+import { AddressAutocomplete } from '@/components/AddressAutocomplete';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -102,13 +103,12 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
               onChange={(e) => setCodigo(e.target.value)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="cad-endereco">Endereço</Label>
-            <Input
-              id="cad-endereco"
-              placeholder="Endereço do funcionário"
+          <div className="space-y-2 sm:col-span-2">
+            <Label>Endereço</Label>
+            <AddressAutocomplete
               value={endereco}
-              onChange={(e) => setEndereco(e.target.value)}
+              onChange={setEndereco}
+              placeholder="Digite o CEP..."
             />
           </div>
           <div className="space-y-2">
