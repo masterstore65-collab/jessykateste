@@ -5,17 +5,20 @@ import { PageHeader } from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Users, Plus, Trash2, UserPlus } from 'lucide-react';
+import { Loader2, Users, Plus, Trash2, UserPlus, Pencil } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { CadastrarFuncionarioCard } from '@/components/equipes/CadastrarFuncionarioCard';
+import { EditarFuncionarioDialog } from '@/components/equipes/EditarFuncionarioDialog';
 
 export default function Equipes() {
   const { user, role, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const [selectedEncarregada, setSelectedEncarregada] = useState<string>('');
   const [selectedMembro, setSelectedMembro] = useState<string>('');
+  const [editingFuncionario, setEditingFuncionario] = useState<any>(null);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
 
   // Buscar encarregadas
   const { data: encarregadas = [], isLoading: loadingEncarregadas } = useQuery({
@@ -63,15 +66,33 @@ export default function Equipes() {
       const membroIds = data.map(d => d.membro_id);
       const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, nome');
+        .select('id, nome, codigo, telefone, pix_chave, endereco, bairro_id')
+        .in('id', membroIds);
       
       if (profilesError) throw profilesError;
+
+      const { data: roles, error: rolesError } = await supabase
+        .from('user_roles')
+        .select('user_id, role')
+        .in('user_id', membroIds);
       
-      return data.map(eq => ({
-        equipeId: eq.id,
-        membroId: eq.membro_id,
-        nome: profiles?.find(p => p.id === eq.membro_id)?.nome || 'Desconhecido'
-      }));
+      if (rolesError) throw rolesError;
+      
+      return data.map(eq => {
+        const profile = profiles?.find(p => p.id === eq.membro_id);
+        const roleData = roles?.find(r => r.user_id === eq.membro_id);
+        return {
+          equipeId: eq.id,
+          membroId: eq.membro_id,
+          nome: profile?.nome || 'Desconhecido',
+          codigo: profile?.codigo,
+          telefone: profile?.telefone,
+          pix_chave: profile?.pix_chave,
+          endereco: profile?.endereco,
+          bairro_id: profile?.bairro_id,
+          role: roleData?.role || null,
+        };
+      });
     },
     enabled: !!encarregadaId
   });
@@ -182,6 +203,20 @@ export default function Equipes() {
 
   const allowedRoles = ['admin', 'encarregada'];
   if (role && !allowedRoles.includes(role)) return <Navigate to="/" replace />;
+
+  const handleEditFuncionario = (membro: any) => {
+    setEditingFuncionario({
+      id: membro.membroId,
+      nome: membro.nome,
+      codigo: membro.codigo,
+      telefone: membro.telefone,
+      pix_chave: membro.pix_chave,
+      endereco: membro.endereco,
+      bairro_id: membro.bairro_id,
+      role: membro.role,
+    });
+    setIsEditDialogOpen(true);
+  };
 
   const getRoleLabel = (role: string) => {
     switch (role) {
@@ -298,16 +333,35 @@ export default function Equipes() {
                       key={membro.equipeId} 
                       className="flex items-center justify-between p-3 bg-muted/50 rounded-lg"
                     >
-                      <span className="font-medium">{membro.nome}</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => removeMembro.mutate(membro.equipeId)}
-                        disabled={removeMembro.isPending}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div>
+                        <span className="font-medium">{membro.nome}</span>
+                        {membro.role && (
+                          <span className="ml-2 text-xs rounded bg-primary/10 px-2 py-0.5 text-primary">
+                            {getRoleLabel(membro.role)}
+                          </span>
+                        )}
+                        {membro.codigo && (
+                          <span className="ml-2 text-xs text-muted-foreground">Cód: {membro.codigo}</span>
+                        )}
+                      </div>
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEditFuncionario(membro)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeMembro.mutate(membro.equipeId)}
+                          disabled={removeMembro.isPending}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -315,6 +369,12 @@ export default function Equipes() {
             </CardContent>
           </Card>
         )}
+
+        <EditarFuncionarioDialog
+          open={isEditDialogOpen}
+          onOpenChange={setIsEditDialogOpen}
+          funcionario={editingFuncionario}
+        />
       </main>
     </div>
   );
