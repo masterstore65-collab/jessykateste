@@ -28,30 +28,7 @@ export default function Index() {
   const { user, role, profile, loading, signOut } = useAuth();
   const navigate = useNavigate();
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <Navigate to="/auth" replace />;
-  }
-
-  const getRoleLabel = (role: string | null) => {
-    const labels: Record<string, string> = {
-      admin: 'Administrador',
-      encarregada: 'Encarregada',
-      costureira: 'Costureira',
-      funcionaria_dobra: 'Funcionária de Dobra',
-      motorista: 'Motorista'
-    };
-    return role ? labels[role] || role : 'Sem função definida';
-  };
-
-  // Buscar pedidos atualizados para costureira
+  // Buscar pedidos atualizados para costureira (must be before any early returns)
   const { data: pedidosAtualizados } = useQuery({
     queryKey: ['pedidos-atualizados', user?.id],
     queryFn: async () => {
@@ -69,6 +46,29 @@ export default function Index() {
     },
     enabled: role === 'costureira' && !!user?.id,
   });
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/auth" replace />;
+  }
+
+  const getRoleLabel = (r: string | null) => {
+    const labels: Record<string, string> = {
+      admin: 'Administrador',
+      encarregada: 'Encarregada',
+      costureira: 'Costureira',
+      funcionaria_dobra: 'Funcionária de Dobra',
+      motorista: 'Motorista'
+    };
+    return r ? labels[r] || r : 'Sem função definida';
+  };
 
   const menuItems = [
     { 
