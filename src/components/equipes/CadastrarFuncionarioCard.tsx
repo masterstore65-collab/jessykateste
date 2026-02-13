@@ -18,6 +18,9 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
   const [endereco, setEndereco] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
   const [role, setRole] = useState<string>('');
 
   const cadastrar = useMutation({
@@ -26,7 +29,7 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
       if (!session) throw new Error('Não autenticado');
 
       const response = await supabase.functions.invoke('criar-funcionario', {
-        body: { nome, telefone, endereco, role },
+        body: { nome, telefone, endereco, role, codigo, email, senha },
       });
 
       if (response.error) {
@@ -46,6 +49,9 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
       setNome('');
       setTelefone('');
       setEndereco('');
+      setCodigo('');
+      setEmail('');
+      setSenha('');
       setRole('');
       toast.success(data.message);
     },
@@ -67,38 +73,70 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
       <CardContent>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="nome">Nome *</Label>
+            <Label htmlFor="cad-nome">Nome completo *</Label>
             <Input
-              id="nome"
-              placeholder="Nome completo"
+              id="cad-nome"
+              placeholder="Seu nome"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               maxLength={100}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="telefone">Telefone *</Label>
+            <Label htmlFor="cad-telefone">Telefone *</Label>
             <Input
-              id="telefone"
-              placeholder="Ex: 16991234567"
+              id="cad-telefone"
+              placeholder="(00) 00000-0000"
               value={telefone}
               onChange={(e) => setTelefone(e.target.value)}
               maxLength={20}
             />
+            <p className="text-xs text-muted-foreground">Use o telefone para fazer login depois</p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="endereco">Endereço</Label>
+            <Label htmlFor="cad-codigo">Código</Label>
             <Input
-              id="endereco"
+              id="cad-codigo"
+              placeholder="Seu código (opcional)"
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cad-endereco">Endereço</Label>
+            <Input
+              id="cad-endereco"
               placeholder="Endereço do funcionário"
               value={endereco}
               onChange={(e) => setEndereco(e.target.value)}
             />
           </div>
           <div className="space-y-2">
+            <Label htmlFor="cad-email">Email (opcional)</Label>
+            <Input
+              id="cad-email"
+              placeholder="seu@email.com"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Se não tiver email, deixe em branco</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="cad-senha">Senha *</Label>
+            <Input
+              id="cad-senha"
+              placeholder="Mínimo 6 caracteres"
+              type="password"
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              minLength={6}
+            />
+          </div>
+          <div className="space-y-2 sm:col-span-2">
             <Label>Função *</Label>
             <Select value={role} onValueChange={setRole}>
-              <SelectTrigger>
+              <SelectTrigger className="w-full sm:w-[250px]">
                 <SelectValue placeholder="Selecione a função" />
               </SelectTrigger>
               <SelectContent>
@@ -111,7 +149,7 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
         <Button
           className="mt-4"
           onClick={() => cadastrar.mutate()}
-          disabled={!nome.trim() || !telefone.trim() || !role || cadastrar.isPending}
+          disabled={!nome.trim() || !telefone.trim() || !senha || senha.length < 6 || !role || cadastrar.isPending}
         >
           {cadastrar.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin mr-2" />
@@ -121,7 +159,7 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
           Cadastrar Funcionário
         </Button>
         <p className="mt-2 text-xs text-muted-foreground">
-          A senha inicial será o número de telefone (somente dígitos). O funcionário será adicionado automaticamente à sua equipe.
+          O funcionário será adicionado automaticamente à sua equipe e poderá entrar com telefone e senha.
         </p>
       </CardContent>
     </Card>
