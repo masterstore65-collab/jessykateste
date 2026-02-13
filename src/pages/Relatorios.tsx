@@ -6,16 +6,25 @@ import { PageHeader } from '@/components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
-import { Loader2, BarChart3, Scissors, Package, AlertTriangle, Truck, MapPin, ChevronDown, ChevronRight, Users } from 'lucide-react';
+import { Loader2, BarChart3, Scissors, Package, AlertTriangle, Truck, MapPin, ChevronDown, ChevronRight, Users, DollarSign } from 'lucide-react';
 import { useState, useMemo } from 'react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+
+interface FuncionarioProducao {
+  nome: string;
+  costura: number;
+  dobra: number;
+  valorCostura: number;
+  valorDobra: number;
+}
 
 interface BairroProducao {
   bairroId: string | null;
   bairroNome: string;
   costura: number;
   dobra: number;
-  funcionarios: { nome: string; costura: number; dobra: number }[];
+  valorTotal: number;
+  funcionarios: FuncionarioProducao[];
 }
 
 export default function Relatorios() {
@@ -53,86 +62,76 @@ export default function Relatorios() {
   const { data: producaoPorBairro, isLoading: isLoadingBairros } = useQuery({
     queryKey: ['producao-por-bairro'],
     queryFn: async () => {
-      // Buscar bairros
-      const { data: bairros } = await supabase.from('bairros').select('*');
-      
-      // Buscar profiles com bairro
-      const { data: profiles } = await supabase.from('profiles').select('*');
-      
-      // Buscar produção costura com costureira_id
-      const { data: costuraData } = await supabase.from('producao_costura').select('costureira_id, quantidade');
-      
-      // Buscar produção dobra com funcionaria_id
-      const { data: dobraData } = await supabase.from('producao_dobra').select('funcionaria_id, quantidade');
+      const [{ data: bairros }, { data: profiles }, { data: costuraData }, { data: dobraData }, { data: modelos }] = await Promise.all([
+        supabase.from('bairros').select('*'),
+        supabase.from('profiles').select('*'),
+        supabase.from('producao_costura').select('costureira_id, quantidade, modelo_id'),
+        supabase.from('producao_dobra').select('funcionaria_id, quantidade, modelo_id'),
+        supabase.from('modelos_avental').select('id, valor_costura, valor_dobra'),
+      ]);
 
-      // Mapear bairro_id de cada profile
+      const modeloMap = new Map(modelos?.map(m => [m.id, m]) || []);
+
       const profileBairroMap = new Map<string, string | null>();
       const profileNomeMap = new Map<string, string>();
       profiles?.forEach(p => {
-        profileBairroMap.set(p.id, (p as any).bairro_id);
+        profileBairroMap.set(p.id, p.bairro_id);
         profileNomeMap.set(p.id, p.nome);
       });
 
-      // Agrupar por bairro
-      const bairroMap = new Map<string | null, { costura: number; dobra: number; funcionarios: Map<string, { nome: string; costura: number; dobra: number }> }>();
+      const bairroMap = new Map<string | null, { costura: number; dobra: number; funcionarios: Map<string, { nome: string; costura: number; dobra: number; valorCostura: number; valorDobra: number }> }>();
 
-      // Inicializar bairros conhecidos
       bairros?.forEach(b => {
         bairroMap.set(b.id, { costura: 0, dobra: 0, funcionarios: new Map() });
       });
-      bairroMap.set(null, { costura: 0, dobra: 0, funcionarios: new Map() }); // Sem bairro
+      bairroMap.set(null, { costura: 0, dobra: 0, funcionarios: new Map() });
 
-      // Processar costura
       costuraData?.forEach(c => {
         const bairroId = profileBairroMap.get(c.costureira_id) || null;
-        const funcionarioNome = profileNomeMap.get(c.costureira_id) || 'Desconhecido';
+        const nome = profileNomeMap.get(c.costureira_id) || 'Desconhecido';
+        const modelo = modeloMap.get(c.modelo_id);
+        const valor = Number(modelo?.valor_costura || 0) * c.quantidade;
         
-        if (!bairroMap.has(bairroId)) {
-          bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
-        }
-        const bairroData = bairroMap.get(bairroId)!;
-        bairroData.costura += c.quantidade;
-
-        if (!bairroData.funcionarios.has(c.costureira_id)) {
-          bairroData.funcionarios.set(c.costureira_id, { nome: funcionarioNome, costura: 0, dobra: 0 });
-        }
-        bairroData.funcionarios.get(c.costureira_id)!.costura += c.quantidade;
+        if (!bairroMap.has(bairroId)) bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
+        const bd = bairroMap.get(bairroId)!;
+        bd.costura += c.quantidade;
+        if (!bd.funcionarios.has(c.costureira_id)) bd.funcionarios.set(c.costureira_id, { nome, costura: 0, dobra: 0, valorCostura: 0, valorDobra: 0 });
+        const f = bd.funcionarios.get(c.costureira_id)!;
+        f.costura += c.quantidade;
+        f.valorCostura += valor;
       });
 
-      // Processar dobra
       dobraData?.forEach(d => {
         const bairroId = profileBairroMap.get(d.funcionaria_id) || null;
-        const funcionarioNome = profileNomeMap.get(d.funcionaria_id) || 'Desconhecido';
+        const nome = profileNomeMap.get(d.funcionaria_id) || 'Desconhecido';
+        const modelo = modeloMap.get(d.modelo_id);
+        const valor = Number(modelo?.valor_dobra || 0) * d.quantidade;
         
-        if (!bairroMap.has(bairroId)) {
-          bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
-        }
-        const bairroData = bairroMap.get(bairroId)!;
-        bairroData.dobra += d.quantidade;
-
-        if (!bairroData.funcionarios.has(d.funcionaria_id)) {
-          bairroData.funcionarios.set(d.funcionaria_id, { nome: funcionarioNome, costura: 0, dobra: 0 });
-        }
-        bairroData.funcionarios.get(d.funcionaria_id)!.dobra += d.quantidade;
+        if (!bairroMap.has(bairroId)) bairroMap.set(bairroId, { costura: 0, dobra: 0, funcionarios: new Map() });
+        const bd = bairroMap.get(bairroId)!;
+        bd.dobra += d.quantidade;
+        if (!bd.funcionarios.has(d.funcionaria_id)) bd.funcionarios.set(d.funcionaria_id, { nome, costura: 0, dobra: 0, valorCostura: 0, valorDobra: 0 });
+        const f = bd.funcionarios.get(d.funcionaria_id)!;
+        f.dobra += d.quantidade;
+        f.valorDobra += valor;
       });
 
-      // Converter para array
       const bairroNomeMap = new Map(bairros?.map(b => [b.id, b.nome]) || []);
-      
       const result: BairroProducao[] = [];
       bairroMap.forEach((data, bairroId) => {
         if (data.costura > 0 || data.dobra > 0) {
+          const funcs = Array.from(data.funcionarios.values()).filter(f => f.costura > 0 || f.dobra > 0);
           result.push({
             bairroId,
             bairroNome: bairroId ? bairroNomeMap.get(bairroId) || 'Bairro Desconhecido' : 'Sem bairro',
             costura: data.costura,
             dobra: data.dobra,
-            funcionarios: Array.from(data.funcionarios.values()).filter(f => f.costura > 0 || f.dobra > 0),
+            valorTotal: funcs.reduce((s, f) => s + f.valorCostura + f.valorDobra, 0),
+            funcionarios: funcs,
           });
         }
       });
 
-      // Ordenar: "Sem bairro" por último
       return result.sort((a, b) => {
         if (!a.bairroId) return 1;
         if (!b.bairroId) return -1;
@@ -305,6 +304,10 @@ export default function Relatorios() {
                                 <Package className="h-3 w-3 text-primary" />
                                 <span>{bairro.dobra.toLocaleString()}</span>
                               </div>
+                              <div className="flex items-center gap-1 text-sm font-semibold text-primary">
+                                <DollarSign className="h-3 w-3" />
+                                <span>R$ {bairro.valorTotal.toFixed(2)}</span>
+                              </div>
                               {openBairros.has(bairro.bairroNome) ? (
                                 <ChevronDown className="h-4 w-4 text-muted-foreground" />
                               ) : (
@@ -322,6 +325,7 @@ export default function Relatorios() {
                                   <TableHead className="text-right">Costura</TableHead>
                                   <TableHead className="text-right">Dobra</TableHead>
                                   <TableHead className="text-right">Total</TableHead>
+                                  <TableHead className="text-right">Valor</TableHead>
                                 </TableRow>
                               </TableHeader>
                               <TableBody>
@@ -338,8 +342,17 @@ export default function Relatorios() {
                                     <TableCell className="text-right font-semibold">
                                       {(func.costura + func.dobra).toLocaleString()}
                                     </TableCell>
+                                    <TableCell className="text-right font-semibold text-primary">
+                                      R$ {(func.valorCostura + func.valorDobra).toFixed(2)}
+                                    </TableCell>
                                   </TableRow>
                                 ))}
+                                <TableRow className="bg-muted/50">
+                                  <TableCell className="font-bold" colSpan={4}>Total do Bairro</TableCell>
+                                  <TableCell className="text-right font-bold text-primary">
+                                    R$ {bairro.valorTotal.toFixed(2)}
+                                  </TableCell>
+                                </TableRow>
                               </TableBody>
                             </Table>
                           </div>
