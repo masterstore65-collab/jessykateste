@@ -9,6 +9,7 @@ import { Loader2, Users, Plus, Trash2, UserPlus } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { CadastrarFuncionarioCard } from '@/components/equipes/CadastrarFuncionarioCard';
 
 export default function Equipes() {
   const { user, role, loading: authLoading } = useAuth();
@@ -226,7 +227,12 @@ export default function Equipes() {
           </Card>
         )}
 
-        {/* Adicionar membro */}
+        {/* Cadastrar novo funcionário */}
+        {encarregadaId && (
+          <CadastrarFuncionarioCard encarregadaId={encarregadaId} />
+        )}
+
+        {/* Adicionar membro existente */}
         {encarregadaId && (
           <Card>
             <CardHeader>
