@@ -50,7 +50,7 @@ export default function Auth() {
   // Gerar email interno baseado no telefone
   const generateInternalEmail = (telefone: string) => {
     const cleanPhone = telefone.replace(/\D/g, '');
-    return `${cleanPhone}@telefone.gestao.local`;
+    return `func_${cleanPhone}@internal.local`;
   };
 
   // Verificar se é telefone ou email
