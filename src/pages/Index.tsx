@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,7 +17,7 @@ import {
   PackageOpen,
   Bell
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { UserCircle } from 'lucide-react';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
 import { UsuariosPendentesCard } from '@/components/admin/UsuariosPendentesCard';
@@ -174,7 +174,7 @@ export default function Index() {
               {profile?.nome || user.email}
             </Button>
             <Button variant="ghost" size="icon" onClick={() => navigate('/meu-perfil')} className="sm:hidden">
-              <Settings className="h-5 w-5" />
+              <UserCircle className="h-5 w-5" />
             </Button>
             <Button variant="ghost" size="icon" onClick={signOut}>
               <LogOut className="h-5 w-5" />
