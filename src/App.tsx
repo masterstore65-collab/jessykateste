@@ -16,6 +16,7 @@ import Equipes from "./pages/Equipes";
 import Cadastros from "./pages/Cadastros";
 import ColetaMotorista from "./pages/ColetaMotorista";
 import PainelCostureira from "./pages/PainelCostureira";
+import MeuPerfil from "./pages/MeuPerfil";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -40,6 +41,7 @@ const App = () => (
             <Route path="/cadastros" element={<Cadastros />} />
             <Route path="/coleta" element={<ColetaMotorista />} />
             <Route path="/minha-producao" element={<PainelCostureira />} />
+            <Route path="/meu-perfil" element={<MeuPerfil />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </BrowserRouter>
