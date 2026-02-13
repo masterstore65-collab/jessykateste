@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.buscar-cep]
 verify_jwt = false
+
+[functions.criar-funcionario]
+verify_jwt = false
