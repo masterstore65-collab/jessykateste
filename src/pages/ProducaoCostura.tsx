@@ -94,24 +94,48 @@ export default function ProducaoCostura() {
   // Determinar qual costureira_id usar na query de produções
   const queryUserId = role === 'costureira' ? user?.id : costureiraId || null;
 
-  const { data: producoes, isLoading: loadingProducoes } = useQuery({
-    queryKey: ['producao-costura', queryUserId],
+  // Buscar IDs dos membros da equipe para encarregada
+  const { data: membroIds } = useQuery({
+    queryKey: ['membros-equipe-ids', user?.id],
     queryFn: async () => {
-      if (!queryUserId) return [];
       const { data, error } = await supabase
+        .from('equipes')
+        .select('membro_id')
+        .eq('encarregada_id', user?.id);
+      if (error) throw error;
+      return data?.map(e => e.membro_id) || [];
+    },
+    enabled: isEncarregada && !!user?.id,
+  });
+
+  const { data: producoes, isLoading: loadingProducoes } = useQuery({
+    queryKey: ['producao-costura', queryUserId, isEncarregada ? membroIds : null],
+    queryFn: async () => {
+      let query = supabase
         .from('producao_costura')
         .select(`
           *,
           modelo:modelos_avental(nome, valor_costura),
           lote:lotes(numero, semana, ano)
         `)
-        .eq('costureira_id', queryUserId)
         .order('data', { ascending: false })
-        .limit(10);
+        .limit(20);
+
+      if (role === 'costureira') {
+        query = query.eq('costureira_id', user?.id);
+      } else if (isEncarregada && costureiraId) {
+        query = query.eq('costureira_id', costureiraId);
+      } else if (isEncarregada && membroIds && membroIds.length > 0) {
+        query = query.in('costureira_id', membroIds);
+      } else {
+        return [];
+      }
+
+      const { data, error } = await query;
       if (error) throw error;
       return data;
     },
-    enabled: !!queryUserId,
+    enabled: role === 'costureira' ? !!user?.id : (isEncarregada && !!membroIds),
   });
 
   const mutation = useMutation({
@@ -305,14 +329,10 @@ export default function ProducaoCostura() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Últimos Registros</CardTitle>
+          <CardTitle>{isEncarregada ? 'Produção da Equipe' : 'Últimos Registros'}</CardTitle>
           </CardHeader>
           <CardContent>
-            {!queryUserId && isEncarregada ? (
-              <p className="text-center text-muted-foreground py-4">
-                Selecione uma costureira para ver os registros
-              </p>
-            ) : loadingProducoes ? (
+            {loadingProducoes ? (
               <div className="flex justify-center py-4">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
@@ -322,7 +342,7 @@ export default function ProducaoCostura() {
               </p>
             ) : (
               <div className="space-y-3">
-                {producoes?.map((prod) => (
+                {producoes?.map((prod: any) => (
                   <div
                     key={prod.id}
                     className="flex items-center justify-between rounded-lg border p-3"
@@ -333,6 +353,11 @@ export default function ProducaoCostura() {
                         {format(new Date(prod.data), 'dd/MM/yyyy')}
                         {prod.lote && ` • Lote ${prod.lote.semana.toString().padStart(2, '0')}`}
                       </p>
+                      {isEncarregada && (
+                        <p className="text-xs text-primary">
+                          {costureiras.find(c => c.id === prod.costureira_id)?.nome || 'Costureira'}
+                        </p>
+                      )}
                     </div>
                     <div className="text-right">
                       <p className="font-semibold">{prod.quantidade} un</p>
@@ -350,3 +375,4 @@ export default function ProducaoCostura() {
     </div>
   );
 }
+
