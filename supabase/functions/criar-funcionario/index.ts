@@ -12,7 +12,6 @@ Deno.serve(async (req) => {
   }
 
   try {
-    // Validate caller JWT
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
       return new Response(JSON.stringify({ error: "Não autorizado" }), {
@@ -25,7 +24,7 @@ Deno.serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 
-    // Verify caller is encarregada or admin
+    // Verify caller
     const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
     });
@@ -40,7 +39,6 @@ Deno.serve(async (req) => {
       });
     }
 
-    // Check caller role
     const adminClient = createClient(supabaseUrl, supabaseServiceKey);
 
     const { data: callerRoles } = await adminClient
@@ -59,26 +57,26 @@ Deno.serve(async (req) => {
       );
     }
 
-    // Parse and validate input
-    const { nome, telefone, endereco, role } = await req.json();
+    const { nome, telefone, endereco, role, codigo, email, senha } = await req.json();
 
     if (!nome || typeof nome !== "string" || nome.trim().length < 2 || nome.trim().length > 100) {
       return new Response(
         JSON.stringify({ error: "Nome inválido (2-100 caracteres)" }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
     if (!telefone || typeof telefone !== "string" || telefone.trim().length < 8 || telefone.trim().length > 20) {
       return new Response(
         JSON.stringify({ error: "Telefone inválido" }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (!senha || typeof senha !== "string" || senha.length < 6) {
+      return new Response(
+        JSON.stringify({ error: "Senha deve ter no mínimo 6 caracteres" }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -86,17 +84,11 @@ Deno.serve(async (req) => {
     if (!role || !allowedRoles.includes(role)) {
       return new Response(
         JSON.stringify({ error: "Função deve ser costureira ou funcionaria_dobra" }),
-        {
-          status: 400,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    const cleanPhone = telefone.replace(/\D/g, "");
-    const fakeEmail = `func_${cleanPhone}@internal.local`;
-
-    // Check if phone already exists in profiles
+    // Check if phone already exists
     const { data: existingProfiles } = await adminClient
       .from("profiles")
       .select("id, telefone")
@@ -105,23 +97,24 @@ Deno.serve(async (req) => {
     if (existingProfiles && existingProfiles.length > 0) {
       return new Response(
         JSON.stringify({ error: "Já existe um funcionário com este telefone" }),
-        {
-          status: 409,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    // Create auth user with service role
+    const cleanPhone = telefone.replace(/\D/g, "");
+    const userEmail = email?.trim() || `func_${cleanPhone}@internal.local`;
+
+    // Create auth user
     const { data: newUser, error: createError } =
       await adminClient.auth.admin.createUser({
-        email: fakeEmail,
-        password: cleanPhone, // initial password = phone number
+        email: userEmail,
+        password: senha,
         email_confirm: true,
         user_metadata: {
           nome: nome.trim(),
           telefone: telefone.trim(),
           endereco: endereco?.trim() || null,
+          codigo: codigo?.trim() || null,
         },
       });
 
@@ -129,10 +122,7 @@ Deno.serve(async (req) => {
       console.error("Error creating user:", createError);
       return new Response(
         JSON.stringify({ error: "Erro ao criar usuário: " + createError.message }),
-        {
-          status: 500,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -147,7 +137,7 @@ Deno.serve(async (req) => {
       console.error("Error assigning role:", roleError);
     }
 
-    // Add to encarregada's team (only if caller is encarregada)
+    // Add to encarregada's team
     if (callerRole === "encarregada") {
       const { error: teamError } = await adminClient
         .from("equipes")
@@ -164,19 +154,13 @@ Deno.serve(async (req) => {
         userId,
         message: `Funcionário(a) ${nome.trim()} cadastrado(a) com sucesso!`,
       }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
+      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   } catch (err) {
     console.error("Unexpected error:", err);
     return new Response(
       JSON.stringify({ error: "Erro interno do servidor" }),
-      {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
 });
