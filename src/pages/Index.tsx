@@ -20,6 +20,7 @@ import {
 import { Link } from 'react-router-dom';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
+import { UsuariosPendentesCard } from '@/components/admin/UsuariosPendentesCard';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -223,6 +224,7 @@ export default function Index() {
         {/* Notificações de pedidos e configurações para admin */}
         {role === 'admin' && (
           <div className="mt-6 space-y-4">
+            <UsuariosPendentesCard />
             <PedidosMaterialCard showOnlyPending={true} />
             <ConfiguracoesCard />
           </div>
