@@ -5,15 +5,22 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
-import { Loader2, Calculator, DollarSign, Users } from 'lucide-react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Loader2, Calculator, DollarSign, Users, Search } from 'lucide-react';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
+import { format, startOfWeek, endOfWeek } from 'date-fns';
+import { registrarAuditoria } from '@/lib/auditoria';
 
 interface ProducaoAgrupada {
   funcionario_id: string;
   funcionario_nome: string;
+  pix_chave: string | null;
   quantidade_total: number;
+  valor_bruto: number;
+  valor_vales: number;
+  vale_ids: string[];
   valor_total: number;
   detalhes: {
     modelo_nome: string;
@@ -25,10 +32,14 @@ interface ProducaoAgrupada {
 
 export function ApuracaoCard({ userId }: { userId: string }) {
   const queryClient = useQueryClient();
+  const [modoApuracao, setModoApuracao] = useState<'lote' | 'periodo'>('lote');
   const [loteId, setLoteId] = useState('');
+  const [dataInicio, setDataInicio] = useState(format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd'));
+  const [dataFim, setDataFim] = useState(format(endOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd'));
   const [etapa, setEtapa] = useState<'costura' | 'dobra'>('costura');
   const [apuracao, setApuracao] = useState<ProducaoAgrupada[]>([]);
   const [isCalculating, setIsCalculating] = useState(false);
+  const [buscaNome, setBuscaNome] = useState('');
 
   const { data: lotes } = useQuery({
     queryKey: ['lotes-todos'],
@@ -58,45 +69,58 @@ export function ApuracaoCard({ userId }: { userId: string }) {
   });
 
   const calcularApuracao = async () => {
-    if (!loteId) {
+    if (modoApuracao === 'lote' && !loteId) {
       toast.error('Selecione um lote');
+      return;
+    }
+    if (modoApuracao === 'periodo' && (!dataInicio || !dataFim)) {
+      toast.error('Informe o período inicial e final');
       return;
     }
 
     setIsCalculating(true);
     try {
-      const lote = lotes?.find(l => l.id === loteId);
-      if (!lote) throw new Error('Lote não encontrado');
-
       if (etapa === 'costura') {
-        const { data: producao, error } = await supabase
+        let query = supabase
           .from('producao_costura')
           .select(`
             costureira_id,
             quantidade,
             modelo:modelos_avental(id, nome, valor_costura)
-          `)
-          .eq('lote_id', loteId);
+          `);
+        if (modoApuracao === 'lote') {
+          query = query.eq('lote_id', loteId);
+        } else {
+          query = query.gte('data', dataInicio).lte('data', dataFim);
+        }
 
+        const { data: producao, error } = await query;
         if (error) throw error;
 
-        // Buscar nomes dos funcionários
+        // Buscar nomes e chave PIX dos funcionários
         const funcionarioIds = [...new Set(producao?.map(p => p.costureira_id) || [])];
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, nome')
-          .in('id', funcionarioIds);
+        const { data: profiles } = funcionarioIds.length
+          ? await supabase
+              .from('profiles')
+              .select('id, nome, pix_chave')
+              .in('id', funcionarioIds)
+          : { data: [] as { id: string; nome: string; pix_chave: string | null }[] };
 
-        const profileMap = new Map(profiles?.map(p => [p.id, p.nome]) || []);
+        const profileMap = new Map(profiles?.map(p => [p.id, p]) || []);
 
         // Agrupar por funcionário
         const agrupado = new Map<string, ProducaoAgrupada>();
         
         producao?.forEach(p => {
+          const prof = profileMap.get(p.costureira_id);
           const existing = agrupado.get(p.costureira_id) || {
             funcionario_id: p.costureira_id,
-            funcionario_nome: profileMap.get(p.costureira_id) || 'Funcionário',
+            funcionario_nome: prof?.nome || 'Funcionário',
+            pix_chave: prof?.pix_chave || null,
             quantidade_total: 0,
+            valor_bruto: 0,
+            valor_vales: 0,
+            vale_ids: [],
             valor_total: 0,
             detalhes: [],
           };
@@ -105,6 +129,7 @@ export function ApuracaoCard({ userId }: { userId: string }) {
           const valorItem = p.quantidade * valorUnitario;
 
           existing.quantidade_total += p.quantidade;
+          existing.valor_bruto += valorItem;
           existing.valor_total += valorItem;
           
           // Agrupar por modelo nos detalhes
@@ -124,36 +149,66 @@ export function ApuracaoCard({ userId }: { userId: string }) {
           agrupado.set(p.costureira_id, existing);
         });
 
+        // Aplicar desconto automático de vales em aberto
+        if (funcionarioIds.length > 0) {
+          const { data: valesAbertos } = await (supabase as any)
+            .from('vales_adiantamentos')
+            .select('id, funcionario_id, valor')
+            .in('funcionario_id', funcionarioIds)
+            .is('descontado_pagamento_id', null);
+
+          valesAbertos?.forEach((v: any) => {
+            const item = agrupado.get(v.funcionario_id);
+            if (item) {
+              item.valor_vales += Number(v.valor || 0);
+              item.vale_ids.push(v.id);
+              item.valor_total = Math.max(0, item.valor_bruto - item.valor_vales);
+            }
+          });
+        }
+
         setApuracao(Array.from(agrupado.values()));
       } else {
-        const { data: producao, error } = await supabase
+        let query = supabase
           .from('producao_dobra')
           .select(`
             funcionaria_id,
             quantidade,
             modelo:modelos_avental(id, nome, valor_dobra)
-          `)
-          .eq('lote_id', loteId);
+          `);
+        if (modoApuracao === 'lote') {
+          query = query.eq('lote_id', loteId);
+        } else {
+          query = query.gte('data', dataInicio).lte('data', dataFim);
+        }
 
+        const { data: producao, error } = await query;
         if (error) throw error;
 
-        // Buscar nomes dos funcionários
+        // Buscar nomes e chave PIX dos funcionários
         const funcionarioIds = [...new Set(producao?.map(p => p.funcionaria_id) || [])];
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, nome')
-          .in('id', funcionarioIds);
+        const { data: profiles } = funcionarioIds.length
+          ? await supabase
+              .from('profiles')
+              .select('id, nome, pix_chave')
+              .in('id', funcionarioIds)
+          : { data: [] as { id: string; nome: string; pix_chave: string | null }[] };
 
-        const profileMap = new Map(profiles?.map(p => [p.id, p.nome]) || []);
+        const profileMap = new Map(profiles?.map(p => [p.id, p]) || []);
 
         // Agrupar por funcionário
         const agrupado = new Map<string, ProducaoAgrupada>();
         
         producao?.forEach(p => {
+          const prof = profileMap.get(p.funcionaria_id);
           const existing = agrupado.get(p.funcionaria_id) || {
             funcionario_id: p.funcionaria_id,
-            funcionario_nome: profileMap.get(p.funcionaria_id) || 'Funcionário',
+            funcionario_nome: prof?.nome || 'Funcionário',
+            pix_chave: prof?.pix_chave || null,
             quantidade_total: 0,
+            valor_bruto: 0,
+            valor_vales: 0,
+            vale_ids: [],
             valor_total: 0,
             detalhes: [],
           };
@@ -162,6 +217,7 @@ export function ApuracaoCard({ userId }: { userId: string }) {
           const valorItem = p.quantidade * valorUnitario;
 
           existing.quantidade_total += p.quantidade;
+          existing.valor_bruto += valorItem;
           existing.valor_total += valorItem;
           
           // Agrupar por modelo nos detalhes
@@ -181,6 +237,42 @@ export function ApuracaoCard({ userId }: { userId: string }) {
           agrupado.set(p.funcionaria_id, existing);
         });
 
+        // Aplicar desconto automático de vales em aberto
+        if (funcionarioIds.length > 0) {
+          const { data: valesAbertos } = await (supabase as any)
+            .from('vales_adiantamentos')
+            .select('id, funcionario_id, valor')
+            .in('funcionario_id', funcionarioIds)
+            .is('descontado_pagamento_id', null);
+
+          valesAbertos?.forEach((v: any) => {
+            const item = agrupado.get(v.funcionario_id);
+            if (item) {
+              item.valor_vales += Number(v.valor || 0);
+              item.vale_ids.push(v.id);
+              item.valor_total = Math.max(0, item.valor_bruto - item.valor_vales);
+            }
+          });
+        }
+
+        // Aplicar desconto automático de vales em aberto (Dobra)
+        if (funcionarioIds.length > 0) {
+          const { data: valesAbertos } = await (supabase as any)
+            .from('vales_adiantamentos')
+            .select('id, funcionario_id, valor')
+            .in('funcionario_id', funcionarioIds)
+            .is('descontado_pagamento_id', null);
+
+          valesAbertos?.forEach((v: any) => {
+            const item = agrupado.get(v.funcionario_id);
+            if (item) {
+              item.valor_vales += Number(v.valor || 0);
+              item.vale_ids.push(v.id);
+              item.valor_total = Math.max(0, item.valor_bruto - item.valor_vales);
+            }
+          });
+        }
+
         setApuracao(Array.from(agrupado.values()));
       }
 
@@ -194,46 +286,69 @@ export function ApuracaoCard({ userId }: { userId: string }) {
 
   const gerarPagamentoMutation = useMutation({
     mutationFn: async (item: ProducaoAgrupada) => {
-      const lote = lotes?.find(l => l.id === loteId);
-      if (!lote) throw new Error('Lote não encontrado');
+      let pInicio = dataInicio;
+      let pFim = dataFim;
 
-      // Calcular período baseado na semana do lote
-      const ano = lote.ano;
-      const semana = lote.semana;
-      
-      // Primeiro dia da semana (segunda-feira)
-      const primeiroDiaAno = new Date(ano, 0, 1);
-      const diasOffset = (semana - 1) * 7;
-      const periodoInicio = new Date(primeiroDiaAno);
-      periodoInicio.setDate(primeiroDiaAno.getDate() + diasOffset);
-      
-      // Ajustar para segunda-feira
-      const diaSemana = periodoInicio.getDay();
-      const ajuste = diaSemana === 0 ? -6 : 1 - diaSemana;
-      periodoInicio.setDate(periodoInicio.getDate() + ajuste);
-      
-      // Último dia da semana (domingo)
-      const periodoFim = new Date(periodoInicio);
-      periodoFim.setDate(periodoInicio.getDate() + 6);
+      if (modoApuracao === 'lote') {
+        const lote = lotes?.find(l => l.id === loteId);
+        if (!lote) throw new Error('Lote não encontrado');
 
-      const { error } = await supabase.from('pagamentos').insert({
-        funcionario_id: item.funcionario_id,
-        lote_id: loteId,
-        etapa: etapa,
-        quantidade_total: item.quantidade_total,
-        valor_total: item.valor_total,
-        periodo_inicio: periodoInicio.toISOString().split('T')[0],
-        periodo_fim: periodoFim.toISOString().split('T')[0],
-        status: 'pendente',
-        created_by: userId,
-      });
+        const ano = lote.ano;
+        const semana = lote.semana;
+        const primeiroDiaAno = new Date(ano, 0, 1);
+        const diasOffset = (semana - 1) * 7;
+        const periodoInicio = new Date(primeiroDiaAno);
+        periodoInicio.setDate(primeiroDiaAno.getDate() + diasOffset);
+        const diaSemana = periodoInicio.getDay();
+        const ajuste = diaSemana === 0 ? -6 : 1 - diaSemana;
+        periodoInicio.setDate(periodoInicio.getDate() + ajuste);
+        const periodoFim = new Date(periodoInicio);
+        periodoFim.setDate(periodoInicio.getDate() + 6);
+
+        pInicio = periodoInicio.toISOString().split('T')[0];
+        pFim = periodoFim.toISOString().split('T')[0];
+      }
+
+      const { data: inserted, error } = await supabase
+        .from('pagamentos')
+        .insert({
+          funcionario_id: item.funcionario_id,
+          lote_id: modoApuracao === 'lote' ? loteId : null,
+          etapa: etapa,
+          quantidade_total: item.quantidade_total,
+          valor_total: item.valor_total,
+          periodo_inicio: pInicio,
+          periodo_fim: pFim,
+          status: 'pendente',
+          created_by: userId,
+        })
+        .select('id')
+        .single();
 
       if (error) throw error;
+
+      if (inserted?.id) {
+        if (item.vale_ids && item.vale_ids.length > 0) {
+          await (supabase as any)
+            .from('vales_adiantamentos')
+            .update({ descontado_pagamento_id: inserted.id })
+            .in('id', item.vale_ids);
+        }
+        await registrarAuditoria({
+          tabela: 'pagamentos',
+          registroId: inserted.id,
+          campo: 'criacao',
+          valorAnterior: null,
+          valorNovo: `valor=R$${item.valor_total.toFixed(2)}, bruto=R$${item.valor_bruto.toFixed(2)}, vales=R$${item.valor_vales.toFixed(2)}, qtd=${item.quantidade_total}, etapa=${etapa}`,
+          alteradoPor: userId,
+        });
+      }
     },
     onSuccess: () => {
       toast.success('Pagamento gerado com sucesso!');
       queryClient.invalidateQueries({ queryKey: ['pagamentos'] });
       queryClient.invalidateQueries({ queryKey: ['pagamentos-por-lote'] });
+      queryClient.invalidateQueries({ queryKey: ['vales-adiantamentos'] });
     },
     onError: (error: any) => {
       toast.error('Erro ao gerar pagamento: ' + error.message);
@@ -266,23 +381,46 @@ export function ApuracaoCard({ userId }: { userId: string }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        <div className="space-y-2">
+          <Label>Modo de Apuração</Label>
+          <Tabs value={modoApuracao} onValueChange={(v) => { setModoApuracao(v as 'lote' | 'periodo'); setApuracao([]); }}>
+            <TabsList className="w-full">
+              <TabsTrigger value="lote" className="flex-1">Por Lote / Semana</TabsTrigger>
+              <TabsTrigger value="periodo" className="flex-1">Por Período (Semanal / Quinzenal)</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-2">
-            <Label>Lote/Semana</Label>
-            <Select value={loteId} onValueChange={(v) => { setLoteId(v); setApuracao([]); }}>
-              <SelectTrigger>
-                <SelectValue placeholder="Selecione o lote" />
-              </SelectTrigger>
-              <SelectContent>
-                {lotes?.map((lote) => (
-                  <SelectItem key={lote.id} value={lote.id}>
-                    Lote {lote.semana.toString().padStart(2, '0')} - {lote.ano}
-                    {lote.status === 'fechado' && ' (Fechado)'}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {modoApuracao === 'lote' ? (
+            <div className="space-y-2">
+              <Label>Lote/Semana</Label>
+              <Select value={loteId} onValueChange={(v) => { setLoteId(v); setApuracao([]); }}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione o lote" />
+                </SelectTrigger>
+                <SelectContent>
+                  {lotes?.map((lote) => (
+                    <SelectItem key={lote.id} value={lote.id}>
+                      {lote.descricao || `Lote ${lote.semana.toString().padStart(2, '0')} - ${lote.ano}`}
+                      {lote.status === 'fechado' && ' (Fechado)'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
+                <Label>Data Início</Label>
+                <Input type="date" value={dataInicio} onChange={(e) => { setDataInicio(e.target.value); setApuracao([]); }} />
+              </div>
+              <div className="space-y-2">
+                <Label>Data Fim</Label>
+                <Input type="date" value={dataFim} onChange={(e) => { setDataFim(e.target.value); setApuracao([]); }} />
+              </div>
+            </div>
+          )}
           <div className="space-y-2">
             <Label>Etapa</Label>
             <Tabs value={etapa} onValueChange={(v) => { setEtapa(v as 'costura' | 'dobra'); setApuracao([]); }}>
@@ -296,7 +434,7 @@ export function ApuracaoCard({ userId }: { userId: string }) {
 
         <Button 
           onClick={calcularApuracao} 
-          disabled={!loteId || isCalculating}
+          disabled={(modoApuracao === 'lote' && !loteId) || isCalculating}
           className="w-full"
         >
           {isCalculating ? (
@@ -314,22 +452,38 @@ export function ApuracaoCard({ userId }: { userId: string }) {
                 <Users className="h-4 w-4" />
                 Resultado da Apuração - Lote {loteAtual?.semana.toString().padStart(2, '0')}
               </h3>
-              <Button 
-                onClick={gerarTodosPagamentos}
-                disabled={gerarPagamentoMutation.isPending}
-                size="sm"
-              >
-                {gerarPagamentoMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                ) : (
-                  <DollarSign className="h-4 w-4 mr-2" />
-                )}
-                Gerar Todos
-              </Button>
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                  <Input
+                    value={buscaNome}
+                    onChange={(e) => setBuscaNome(e.target.value)}
+                    placeholder="Buscar funcionária..."
+                    className="pl-8 h-8 text-xs w-full sm:w-52"
+                  />
+                </div>
+                <Button 
+                  onClick={gerarTodosPagamentos}
+                  disabled={gerarPagamentoMutation.isPending}
+                  size="sm"
+                >
+                  {gerarPagamentoMutation.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <DollarSign className="h-4 w-4 mr-2" />
+                  )}
+                  Gerar Todos
+                </Button>
+              </div>
             </div>
 
             <div className="space-y-3">
-              {apuracao.map((item) => {
+              {apuracao
+                .filter((item) =>
+                  !buscaNome.trim() ||
+                  item.funcionario_nome.toLowerCase().includes(buscaNome.trim().toLowerCase())
+                )
+                .map((item) => {
                 const jaGerado = pagamentosExistentes?.includes(item.funcionario_id);
                 
                 return (
@@ -343,12 +497,20 @@ export function ApuracaoCard({ userId }: { userId: string }) {
                         <p className="text-sm text-muted-foreground">
                           {item.quantidade_total} unidades • {etapa === 'costura' ? 'Costura' : 'Dobra'}
                         </p>
+                        <p className="text-xs font-mono text-muted-foreground mt-0.5">
+                          PIX: {item.pix_chave || 'Não cadastrada'}
+                        </p>
                       </div>
                       <div className="text-right flex items-center gap-3">
                         <div>
                           <p className="text-lg font-bold text-success">
                             R$ {item.valor_total.toFixed(2)}
                           </p>
+                          {item.valor_vales > 0 && (
+                            <p className="text-[11px] text-amber-700 font-medium">
+                              Bruto R$ {item.valor_bruto.toFixed(2)} − Vales R$ {item.valor_vales.toFixed(2)}
+                            </p>
+                          )}
                           {jaGerado && (
                             <Badge variant="secondary">Já gerado</Badge>
                           )}

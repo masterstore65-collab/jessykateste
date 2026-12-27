@@ -17,6 +17,7 @@ export type Database = {
       bairros: {
         Row: {
           ativo: boolean
+          cidade: string | null
           created_at: string
           id: string
           nome: string
@@ -24,6 +25,7 @@ export type Database = {
         }
         Insert: {
           ativo?: boolean
+          cidade?: string | null
           created_at?: string
           id?: string
           nome: string
@@ -31,6 +33,7 @@ export type Database = {
         }
         Update: {
           ativo?: boolean
+          cidade?: string | null
           created_at?: string
           id?: string
           nome?: string
@@ -221,11 +224,16 @@ export type Database = {
       modelos_avental: {
         Row: {
           ativo: boolean
+          cor: string | null
           created_at: string
           descricao: string | null
           gramatura: number | null
           id: string
           nome: string
+          pecas_por_fardo: number
+          peso_gramas: number | null
+          tamanho: string | null
+          tipo_manga: string | null
           updated_at: string
           valor_costura: number
           valor_costura_encarregada: number
@@ -234,11 +242,15 @@ export type Database = {
         }
         Insert: {
           ativo?: boolean
+          cor?: string | null
           created_at?: string
           descricao?: string | null
           gramatura?: number | null
           id?: string
           nome: string
+          peso_gramas?: number | null
+          tamanho?: string | null
+          tipo_manga?: string | null
           updated_at?: string
           valor_costura?: number
           valor_costura_encarregada?: number
@@ -247,11 +259,15 @@ export type Database = {
         }
         Update: {
           ativo?: boolean
+          cor?: string | null
           created_at?: string
           descricao?: string | null
           gramatura?: number | null
           id?: string
           nome?: string
+          peso_gramas?: number | null
+          tamanho?: string | null
+          tipo_manga?: string | null
           updated_at?: string
           valor_costura?: number
           valor_costura_encarregada?: number

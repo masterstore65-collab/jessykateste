@@ -20,9 +20,10 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
   const [telefone, setTelefone] = useState('');
   const [endereco, setEndereco] = useState('');
   const [codigo, setCodigo] = useState('');
+  const [dataNascimento, setDataNascimento] = useState('');
   const [email, setEmail] = useState('');
-  const [senha, setSenha] = useState('');
-  const [role, setRole] = useState<string>('');
+  const [senha, setSenha] = useState('123456');
+  const [role, setRole] = useState<string>('costureira');
 
   const cadastrar = useMutation({
     mutationFn: async () => {
@@ -30,7 +31,17 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
       if (!session) throw new Error('Não autenticado');
 
       const response = await supabase.functions.invoke('criar-funcionario', {
-        body: { nome, telefone, endereco, role, codigo, email, senha },
+        body: {
+          nome,
+          telefone,
+          endereco,
+          role,
+          codigo,
+          data_nascimento: dataNascimento || null,
+          email,
+          senha,
+          encarregada_id: encarregadaId || null,
+        },
       });
 
       if (response.error) {
@@ -51,9 +62,10 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
       setTelefone('');
       setEndereco('');
       setCodigo('');
+      setDataNascimento('');
       setEmail('');
-      setSenha('');
-      setRole('');
+      setSenha('123456');
+      setRole('costureira');
       toast.success(data.message);
     },
     onError: (error: Error) => {
@@ -61,7 +73,7 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
     },
   });
 
-  if (!encarregadaId) return null;
+  // Permite cadastrar mesmo sem encarregada vinculada (Admin criando encarregada/costureira avulsa)
 
   return (
     <Card>
@@ -103,6 +115,16 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
               onChange={(e) => setCodigo(e.target.value)}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="cad-nasc">Data de Aniversário</Label>
+            <Input
+              id="cad-nasc"
+              type="date"
+              value={dataNascimento}
+              onChange={(e) => setDataNascimento(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Envia felicitação automática no WhatsApp</p>
+          </div>
           <div className="space-y-2 sm:col-span-2">
             <Label>Endereço</Label>
             <AddressAutocomplete
@@ -142,6 +164,8 @@ export function CadastrarFuncionarioCard({ encarregadaId }: CadastrarFuncionario
               <SelectContent>
                 <SelectItem value="costureira">Costureira</SelectItem>
                 <SelectItem value="funcionaria_dobra">Funcionária Dobra</SelectItem>
+                <SelectItem value="encarregada">Encarregada</SelectItem>
+                <SelectItem value="motorista">Motorista</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -18,6 +18,7 @@ interface FuncionarioData {
   nome: string;
   codigo?: string | null;
   telefone?: string | null;
+  data_nascimento?: string | null;
   pix_chave?: string | null;
   endereco?: string | null;
   bairro_id?: string | null;
@@ -35,6 +36,7 @@ export function EditarFuncionarioDialog({ open, onOpenChange, funcionario }: Edi
   const [formData, setFormData] = useState({
     codigo: '',
     telefone: '',
+    data_nascimento: '',
     pix_chave: '',
     endereco: '',
     bairro_id: '',
@@ -46,6 +48,7 @@ export function EditarFuncionarioDialog({ open, onOpenChange, funcionario }: Edi
       setFormData({
         codigo: funcionario.codigo || '',
         telefone: funcionario.telefone || '',
+        data_nascimento: funcionario.data_nascimento || '',
         pix_chave: funcionario.pix_chave || '',
         endereco: funcionario.endereco || '',
         bairro_id: funcionario.bairro_id || '',
@@ -93,6 +96,7 @@ export function EditarFuncionarioDialog({ open, onOpenChange, funcionario }: Edi
         .update({
           codigo: formData.codigo || null,
           telefone: formData.telefone || null,
+          data_nascimento: formData.data_nascimento || null,
           pix_chave: formData.pix_chave || null,
           endereco: formData.endereco || null,
           bairro_id: bairroIdToSave,
@@ -171,6 +175,14 @@ export function EditarFuncionarioDialog({ open, onOpenChange, funcionario }: Edi
               value={formData.telefone}
               onChange={(e) => setFormData({ ...formData, telefone: e.target.value })}
               placeholder="(00) 00000-0000"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Data de Aniversário</Label>
+            <Input
+              type="date"
+              value={formData.data_nascimento}
+              onChange={(e) => setFormData({ ...formData, data_nascimento: e.target.value })}
             />
           </div>
           <div className="space-y-2">

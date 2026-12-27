@@ -20,14 +20,19 @@ type Modelo = Tables<'modelos_avental'>;
 export function ModelosTab() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Set<number>>(new Set([0, 20, 30, 40, 50]));
   const queryClient = useQueryClient();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingModelo, setEditingModelo] = useState<Modelo | null>(null);
   const [formData, setFormData] = useState({
     nome: '',
-    descricao: '',
+    cor: '',
+    tamanho: '',
+    tipo_manga: 'com_manga',
     gramatura: '',
+    peso_gramas: '',
+    pecas_por_fardo: '240',
+    descricao: '',
     valor_costura: '',
     valor_dobra: '',
     valor_costura_encarregada: '',
@@ -54,6 +59,9 @@ export function ModelosTab() {
     const term = searchTerm.toLowerCase();
     return modelos.filter(m => 
       m.nome.toLowerCase().includes(term) || 
+      (m.cor || '').toLowerCase().includes(term) ||
+      (m.tamanho || '').toLowerCase().includes(term) ||
+      (m.descricao || '').toLowerCase().includes(term) ||
       m.gramatura?.toString().includes(term)
     );
   }, [modelos, searchTerm]);
@@ -68,8 +76,23 @@ export function ModelosTab() {
       }
       groups.get(gram)!.push(modelo);
     });
-    // Ordenar por gramatura
-    return Array.from(groups.entries()).sort((a, b) => a[0] - b[0]);
+    // Ordenar cada grupo: Ativos primeiro, Desativados lá pro final
+    groups.forEach((arr, key) => {
+      groups.set(
+        key,
+        arr.sort((a, b) => {
+          if (a.ativo !== b.ativo) return a.ativo ? -1 : 1;
+          return a.nome.localeCompare(b.nome, 'pt-BR');
+        })
+      );
+    });
+    // Ordenar os grupos: grupos com modelos ativos primeiro; depois por gramatura
+    return Array.from(groups.entries()).sort((a, b) => {
+      const hasActiveA = a[1].some((m) => m.ativo);
+      const hasActiveB = b[1].some((m) => m.ativo);
+      if (hasActiveA !== hasActiveB) return hasActiveA ? -1 : 1;
+      return a[0] - b[0];
+    });
   }, [filteredModelos]);
 
   const toggleGroup = (gramatura: number) => {
@@ -90,10 +113,26 @@ export function ModelosTab() {
     setExpandedGroups(new Set());
   };
 
+  const buildAutoName = (data: typeof formData) => {
+    if (data.nome.trim()) return data.nome.trim();
+    const parts = [
+      'Avental',
+      data.cor.trim(),
+      data.tamanho.trim(),
+      data.tipo_manga === 'sem_manga' ? 'Sem Manga' : 'Com Manga',
+    ].filter(Boolean);
+    return parts.join(' ');
+  };
+
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
       const { error } = await supabase.from('modelos_avental').insert({
-        nome: data.nome,
+        nome: buildAutoName(data),
+        cor: data.cor.trim() || null,
+        tamanho: data.tamanho.trim() || null,
+        tipo_manga: data.tipo_manga || 'com_manga',
+        peso_gramas: data.peso_gramas ? parseFloat(data.peso_gramas) : null,
+        pecas_por_fardo: data.pecas_por_fardo ? parseInt(data.pecas_por_fardo) : 240,
         descricao: data.descricao || null,
         gramatura: data.gramatura ? parseInt(data.gramatura) : null,
         valor_costura: parseFloat(data.valor_costura) || 0,
@@ -104,8 +143,10 @@ export function ModelosTab() {
       });
       if (error) throw error;
     },
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['modelos'] });
+      const gram = vars.gramatura ? parseInt(vars.gramatura) : 0;
+      setExpandedGroups(prev => new Set(prev).add(gram));
       toast.success('Modelo criado com sucesso!');
       resetForm();
     },
@@ -117,7 +158,12 @@ export function ModelosTab() {
       const { error } = await supabase
         .from('modelos_avental')
         .update({
-          nome: data.nome,
+          nome: buildAutoName(data),
+          cor: data.cor.trim() || null,
+          tamanho: data.tamanho.trim() || null,
+          tipo_manga: data.tipo_manga || 'com_manga',
+          peso_gramas: data.peso_gramas ? parseFloat(data.peso_gramas) : null,
+          pecas_por_fardo: data.pecas_por_fardo ? parseInt(data.pecas_por_fardo) : 240,
           descricao: data.descricao || null,
           gramatura: data.gramatura ? parseInt(data.gramatura) : null,
           valor_costura: parseFloat(data.valor_costura) || 0,
@@ -184,16 +230,37 @@ export function ModelosTab() {
     onError: () => toast.error('Erro ao deletar modelos. Pode haver produção vinculada.'),
   });
 
+  const toggleActiveMutation = useMutation({
+    mutationFn: async ({ id, ativo }: { id: string; ativo: boolean }) => {
+      const { error } = await supabase
+        .from('modelos_avental')
+        .update({ ativo })
+        .eq('id', id);
+      if (error) throw error;
+    },
+    onSuccess: (_d, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['modelos'] });
+      queryClient.invalidateQueries({ queryKey: ['modelos-avental'] });
+      toast.success(vars.ativo ? 'Avental ativado para as costureiras!' : 'Avental desativado para as costureiras.');
+    },
+    onError: () => toast.error('Erro ao alterar status do avental'),
+  });
+
   const resetForm = () => {
-    setFormData({ 
-      nome: '', 
-      descricao: '', 
+    setFormData({
+      nome: '',
+      cor: '',
+      tamanho: '',
+      tipo_manga: 'com_manga',
       gramatura: '',
-      valor_costura: '', 
-      valor_dobra: '', 
+      peso_gramas: '',
+      pecas_por_fardo: '240',
+      descricao: '',
+      valor_costura: '',
+      valor_dobra: '',
       valor_costura_encarregada: '',
       valor_dobra_encarregada: '',
-      ativo: true 
+      ativo: true,
     });
     setEditingModelo(null);
     setIsDialogOpen(false);
@@ -203,8 +270,13 @@ export function ModelosTab() {
     setEditingModelo(modelo);
     setFormData({
       nome: modelo.nome,
-      descricao: modelo.descricao || '',
+      cor: modelo.cor || '',
+      tamanho: modelo.tamanho || '',
+      tipo_manga: modelo.tipo_manga || 'com_manga',
       gramatura: modelo.gramatura?.toString() || '',
+      peso_gramas: modelo.peso_gramas?.toString() || '',
+      pecas_por_fardo: (modelo as any).pecas_por_fardo?.toString() || '240',
+      descricao: modelo.descricao || '',
       valor_costura: modelo.valor_costura.toString(),
       valor_dobra: modelo.valor_dobra.toString(),
       valor_costura_encarregada: modelo.valor_costura_encarregada.toString(),
@@ -216,8 +288,8 @@ export function ModelosTab() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.nome) {
-      toast.error('Nome é obrigatório');
+    if (!formData.nome.trim() && !formData.cor.trim() && !formData.tamanho.trim()) {
+      toast.error('Informe ao menos o Nome ou Cor/Tamanho do avental');
       return;
     }
     if (editingModelo) {
@@ -283,18 +355,42 @@ export function ModelosTab() {
               <DialogTitle>{editingModelo ? 'Editar Modelo' : 'Novo Modelo'}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="nome">Nome *</Label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cor">Cor *</Label>
                   <Input
-                    id="nome"
-                    value={formData.nome}
-                    onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
-                    placeholder="Ex: Branco com manga"
+                    id="cor"
+                    value={formData.cor}
+                    onChange={(e) => setFormData({ ...formData, cor: e.target.value })}
+                    placeholder="Ex: Branco, Azul, Verde, Rosa"
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="gramatura">Gramatura</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="tamanho">Tamanho / Comprimento *</Label>
+                  <Input
+                    id="tamanho"
+                    value={formData.tamanho}
+                    onChange={(e) => setFormData({ ...formData, tamanho: e.target.value })}
+                    placeholder="Ex: 1,10m, 1,20m, 1,40m, G"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="tipo_manga">Manga</Label>
+                  <select
+                    id="tipo_manga"
+                    value={formData.tipo_manga}
+                    onChange={(e) => setFormData({ ...formData, tipo_manga: e.target.value })}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="com_manga">Com Manga</option>
+                    <option value="sem_manga">Sem Manga</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="gramatura">Gramatura (g/m²)</Label>
                   <Input
                     id="gramatura"
                     type="number"
@@ -303,6 +399,38 @@ export function ModelosTab() {
                     placeholder="Ex: 20, 30, 40, 50"
                   />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="peso_gramas">Peso (g)</Label>
+                  <Input
+                    id="peso_gramas"
+                    type="number"
+                    step="0.1"
+                    value={formData.peso_gramas}
+                    onChange={(e) => setFormData({ ...formData, peso_gramas: e.target.value })}
+                    placeholder="Ex: 55"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="pecas_por_fardo">Pçs / Fardo *</Label>
+                  <Input
+                    id="pecas_por_fardo"
+                    type="number"
+                    min="1"
+                    value={formData.pecas_por_fardo}
+                    onChange={(e) => setFormData({ ...formData, pecas_por_fardo: e.target.value })}
+                    placeholder="Ex: 240"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="nome">Nome de Exibição (opcional — gera automático se vazio)</Label>
+                <Input
+                  id="nome"
+                  value={formData.nome}
+                  onChange={(e) => setFormData({ ...formData, nome: e.target.value })}
+                  placeholder="Ex: Avental Branco 1,10m Com Manga"
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="descricao">Descrição</Label>
@@ -524,17 +652,24 @@ export function ModelosTab() {
                             <TableRow>
                               <TableHead className="w-[50px]"></TableHead>
                               <TableHead>Modelo</TableHead>
+                              <TableHead>Cor</TableHead>
+                              <TableHead>Tamanho</TableHead>
+                              <TableHead className="text-right">Pçs/Fardo</TableHead>
+                              <TableHead className="text-right">Peso</TableHead>
                               <TableHead className="text-right">Costura</TableHead>
                               <TableHead className="text-right">Dobra</TableHead>
                               <TableHead className="text-right">Cost. Enc.</TableHead>
                               <TableHead className="text-right">Dobra Enc.</TableHead>
-                              <TableHead>Status</TableHead>
+                              <TableHead>Visível Costureiras</TableHead>
                               <TableHead className="w-[100px]"></TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
                             {modelosGrupo.map((modelo) => (
-                              <TableRow key={modelo.id} className={selectedIds.has(modelo.id) ? 'bg-muted/50' : ''}>
+                              <TableRow
+                                key={modelo.id}
+                                className={`${selectedIds.has(modelo.id) ? 'bg-muted/50' : ''} ${!modelo.ativo ? 'opacity-55 bg-muted/20' : ''}`}
+                              >
                                 <TableCell>
                                   <Checkbox
                                     checked={selectedIds.has(modelo.id)}
@@ -543,6 +678,10 @@ export function ModelosTab() {
                                   />
                                 </TableCell>
                                 <TableCell className="font-medium">{modelo.nome}</TableCell>
+                                <TableCell>{modelo.cor || '-'}</TableCell>
+                                <TableCell>{modelo.tamanho || '-'}</TableCell>
+                                <TableCell className="text-right font-semibold">{(modelo as any).pecas_por_fardo || 240}</TableCell>
+                                <TableCell className="text-right">{modelo.peso_gramas ? `${modelo.peso_gramas}g` : '-'}</TableCell>
                                 <TableCell className="text-right">
                                   R$ {Number(modelo.valor_costura).toFixed(2)}
                                 </TableCell>
@@ -556,9 +695,15 @@ export function ModelosTab() {
                                   R$ {Number(modelo.valor_dobra_encarregada).toFixed(2)}
                                 </TableCell>
                                 <TableCell>
-                                  <span className={modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}>
-                                    {modelo.ativo ? 'Ativo' : 'Inativo'}
-                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <Switch
+                                      checked={modelo.ativo}
+                                      onCheckedChange={(checked) => toggleActiveMutation.mutate({ id: modelo.id, ativo: checked })}
+                                    />
+                                    <span className={`text-xs font-medium ${modelo.ativo ? 'text-green-600' : 'text-muted-foreground'}`}>
+                                      {modelo.ativo ? 'Ativo' : 'Desativado'}
+                                    </span>
+                                  </div>
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex gap-1">

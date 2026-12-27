@@ -23,6 +23,7 @@ export function BairrosTab() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBairro, setEditingBairro] = useState<Bairro | null>(null);
   const [formData, setFormData] = useState({
+    cidade: '',
     nome: '',
     ativo: true,
   });
@@ -33,6 +34,7 @@ export function BairrosTab() {
       const { data, error } = await supabase
         .from('bairros')
         .select('*')
+        .order('cidade')
         .order('nome');
       if (error) throw error;
       return data as Bairro[];
@@ -43,19 +45,25 @@ export function BairrosTab() {
     if (!bairros) return [];
     if (!searchTerm) return bairros;
     const term = searchTerm.toLowerCase();
-    return bairros.filter(b => b.nome.toLowerCase().includes(term));
+    return bairros.filter(
+      b =>
+        b.nome.toLowerCase().includes(term) ||
+        (b.cidade || '').toLowerCase().includes(term)
+    );
   }, [bairros, searchTerm]);
 
-  const extractBairroFromEndereco = (endereco?: string | null) => {
-    if (!endereco) return null;
+  const extractBairroECidadeFromEndereco = (endereco?: string | null) => {
+    if (!endereco) return { bairro: null as string | null, cidade: null as string | null };
     const parts = endereco
       .split(',')
       .map((p) => p.trim())
       .filter(Boolean);
 
-    // Formato típico: "Rua..., número, Bairro, Cidade - UF, CEP"
-    if (parts.length >= 3) return parts[2];
-    return null;
+    const cidadeUfPart = parts.find((p) => /\s-\s[A-Z]{2}$/.test(p));
+    const cidadeUfIdx = cidadeUfPart ? parts.indexOf(cidadeUfPart) : -1;
+    const cidade = cidadeUfPart ? cidadeUfPart.replace(/\s-\s[A-Z]{2}$/, '').trim() : null;
+    const bairro = cidadeUfIdx >= 1 ? parts[cidadeUfIdx - 1] : parts[2] || null;
+    return { bairro, cidade };
   };
 
   const importFromUsersMutation = useMutation({
@@ -67,29 +75,40 @@ export function BairrosTab() {
       if (profilesError) throw profilesError;
 
       const extracted = (profiles || [])
-        .map((p) => ({ id: (p as any).id as string, bairro: extractBairroFromEndereco((p as any).endereco) }))
-        .filter((p) => !!p.bairro) as Array<{ id: string; bairro: string }>;
+        .map((p) => {
+          const { bairro, cidade } = extractBairroECidadeFromEndereco((p as any).endereco);
+          return { id: (p as any).id as string, bairro, cidade };
+        })
+        .filter((p) => !!p.bairro) as Array<{ id: string; bairro: string; cidade: string | null }>;
 
       const { data: existingBairros, error: bairrosError } = await supabase
         .from('bairros')
-        .select('id,nome');
+        .select('id,nome,cidade');
       if (bairrosError) throw bairrosError;
 
       const existingMap = new Map(
-        (existingBairros || []).map((b) => [b.nome.trim().toLowerCase(), b.id])
+        (existingBairros || []).map((b) => [b.nome.trim().toLowerCase(), b])
       );
 
-      const uniqueNames = Array.from(
-        new Map(extracted.map((e) => [e.bairro.trim().toLowerCase(), e.bairro.trim()])).values()
+      const uniqueEntries = Array.from(
+        new Map(extracted.map((e) => [e.bairro.trim().toLowerCase(), e])).values()
       );
 
-      const toInsert = uniqueNames
-        .filter((name) => !existingMap.has(name.trim().toLowerCase()))
-        .map((nome) => ({ nome, ativo: true }));
+      const toInsert = uniqueEntries
+        .filter((e) => !existingMap.has(e.bairro.trim().toLowerCase()))
+        .map((e) => ({ nome: e.bairro.trim(), cidade: e.cidade || 'Não informada', ativo: true }));
 
       if (toInsert.length > 0) {
         const { error: insertError } = await supabase.from('bairros').insert(toInsert);
         if (insertError) throw insertError;
+      }
+
+      // Atualiza cidade em bairros existentes que ainda estão como "Não informada"
+      for (const e of uniqueEntries) {
+        const ex = existingMap.get(e.bairro.trim().toLowerCase());
+        if (ex && e.cidade && (!ex.cidade || ex.cidade === 'Não informada')) {
+          await supabase.from('bairros').update({ cidade: e.cidade }).eq('id', ex.id);
+        }
       }
 
       const { data: bairrosAfter, error: bairrosAfterError } = await supabase
@@ -126,7 +145,8 @@ export function BairrosTab() {
   const createMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
       const { error } = await supabase.from('bairros').insert({
-        nome: data.nome,
+        cidade: data.cidade.trim() || 'Não informada',
+        nome: data.nome.trim(),
         ativo: data.ativo,
       });
       if (error) throw error;
@@ -144,7 +164,8 @@ export function BairrosTab() {
       const { error } = await supabase
         .from('bairros')
         .update({
-          nome: data.nome,
+          cidade: data.cidade.trim() || 'Não informada',
+          nome: data.nome.trim(),
           ativo: data.ativo,
         })
         .eq('id', id);
@@ -206,7 +227,7 @@ export function BairrosTab() {
   });
 
   const resetForm = () => {
-    setFormData({ nome: '', ativo: true });
+    setFormData({ cidade: '', nome: '', ativo: true });
     setEditingBairro(null);
     setIsDialogOpen(false);
   };
@@ -214,6 +235,7 @@ export function BairrosTab() {
   const handleEdit = (bairro: Bairro) => {
     setEditingBairro(bairro);
     setFormData({
+      cidade: bairro.cidade || '',
       nome: bairro.nome,
       ativo: bairro.ativo,
     });
@@ -222,8 +244,8 @@ export function BairrosTab() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.nome) {
-      toast.error('Nome é obrigatório');
+    if (!formData.cidade.trim() || !formData.nome.trim()) {
+      toast.error('Cidade e Nome do bairro são obrigatórios');
       return;
     }
     if (editingBairro) {
@@ -275,7 +297,7 @@ export function BairrosTab() {
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2">
           <MapPin className="h-5 w-5" />
-          Bairros
+          Cidades & Bairros
         </CardTitle>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
@@ -286,11 +308,20 @@ export function BairrosTab() {
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{editingBairro ? 'Editar Bairro' : 'Novo Bairro'}</DialogTitle>
+              <DialogTitle>{editingBairro ? 'Editar Cidade / Bairro' : 'Novo Bairro por Cidade'}</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="nome">Nome *</Label>
+                <Label htmlFor="cidade">Cidade *</Label>
+                <Input
+                  id="cidade"
+                  value={formData.cidade}
+                  onChange={(e) => setFormData({ ...formData, cidade: e.target.value })}
+                  placeholder="Ex: Araraquara, Matão, Américo..."
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="nome">Bairro *</Label>
                 <Input
                   id="nome"
                   value={formData.nome}
@@ -323,7 +354,7 @@ export function BairrosTab() {
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Buscar bairro..."
+              placeholder="Buscar por cidade ou bairro..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-9"
@@ -412,7 +443,8 @@ export function BairrosTab() {
                     aria-label="Selecionar todos"
                   />
                 </TableHead>
-                <TableHead>Nome</TableHead>
+                <TableHead>Cidade</TableHead>
+                <TableHead>Bairro</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
@@ -427,6 +459,7 @@ export function BairrosTab() {
                       aria-label={`Selecionar ${bairro.nome}`}
                     />
                   </TableCell>
+                  <TableCell className="text-muted-foreground">{bairro.cidade || 'Não informada'}</TableCell>
                   <TableCell className="font-medium">{bairro.nome}</TableCell>
                   <TableCell>
                     <span className={bairro.ativo ? 'text-green-600' : 'text-muted-foreground'}>

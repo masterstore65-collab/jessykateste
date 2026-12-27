@@ -263,7 +263,7 @@ export default function Equipes() {
         )}
 
         {/* Cadastrar novo funcionário */}
-        {encarregadaId && (
+        {(role === 'admin' || encarregadaId) && (
           <CadastrarFuncionarioCard encarregadaId={encarregadaId} />
         )}
 

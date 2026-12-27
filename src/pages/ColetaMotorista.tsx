@@ -14,10 +14,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Loader2, Truck, Plus, Package, MapPin, User, Calendar, ArrowDown, ArrowUp } from 'lucide-react';
+import { Loader2, Truck, Plus, Package, MapPin, User, Calendar, ArrowDown, ArrowUp, CheckCircle } from 'lucide-react';
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
+import { sendWhatsAppMessage } from '@/lib/whatsappApi';
 
 type TipoOperacao = 'entrega' | 'retirada';
 
@@ -90,6 +91,71 @@ export default function ColetaMotorista() {
       }));
     },
     enabled: !!user?.id,
+  });
+
+  // Pedidos aprovados aguardando entrega/despacho agrupados por Cidade/Bairro
+  const { data: pedidosDespacho = [] } = useQuery({
+    queryKey: ['motorista-pedidos-despacho'],
+    queryFn: async () => {
+      const { data: peds, error } = await supabase
+        .from('pedidos_material')
+        .select('*')
+        .in('status', ['aprovado', 'em_rota'])
+        .order('urgente', { ascending: false })
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+
+      const [{ data: profilesData }, { data: bairrosData }] = await Promise.all([
+        supabase.from('profiles').select('id, nome, telefone, bairro_id, endereco'),
+        supabase.from('bairros').select('id, nome, cidade'),
+      ]);
+
+      const profMap = new Map(profilesData?.map(p => [p.id, p]) || []);
+      const bMap = new Map(bairrosData?.map(b => [b.id, b]) || []);
+
+      return (peds || [])
+        .map((p: any) => {
+          const prof = profMap.get(p.solicitante_id);
+          const b = prof?.bairro_id ? bMap.get(prof.bairro_id) : null;
+          const rota = b ? `${b.cidade || 'Cidade'} — ${b.nome}` : 'Sem bairro definido';
+          return {
+            ...p,
+            solicitante_nome: prof?.nome || 'Solicitante',
+            solicitante_telefone: prof?.telefone || null,
+            endereco: prof?.endereco || null,
+            rota,
+          };
+        })
+        .sort((a: any, b: any) => a.rota.localeCompare(b.rota, 'pt-BR'));
+    },
+    enabled: !!user?.id,
+  });
+
+  const confirmarEntregaPedidoMutation = useMutation({
+    mutationFn: async (pedido: any) => {
+      const { error } = await supabase
+        .from('pedidos_material')
+        .update({
+          status: 'entregue',
+          respondido_por: user?.id,
+          respondido_em: new Date().toISOString(),
+        } as any)
+        .eq('id', pedido.id);
+      if (error) throw error;
+
+      if (pedido.solicitante_telefone) {
+        const firstName = (pedido.solicitante_nome || '').split(' ')[0] || 'Colega';
+        await sendWhatsAppMessage(
+          pedido.solicitante_telefone,
+          `🚚 *Material Entregue!*\n\nOlá, *${firstName}*! Seu pedido (*${pedido.descricao}* — Qtd: ${pedido.quantidade}) foi entregue pelo motorista.`
+        );
+      }
+    },
+    onSuccess: () => {
+      toast.success('Entrega confirmada!');
+      queryClient.invalidateQueries({ queryKey: ['motorista-pedidos-despacho'] });
+    },
+    onError: () => toast.error('Erro ao confirmar entrega'),
   });
 
   const registrarOperacaoMutation = useMutation({
@@ -278,6 +344,52 @@ export default function ColetaMotorista() {
             Registrar Retirada
           </Button>
         </div>
+
+        {/* Roteiro de Entregas Aprovadas (Agrupado por Cidade/Bairro) */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <MapPin className="h-5 w-5 text-amber-600" />
+              Roteiro de Entregas (Aguardando Despacho)
+              {pedidosDespacho.length > 0 && (
+                <Badge className="bg-amber-600 text-white ml-2">{pedidosDespacho.length}</Badge>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {pedidosDespacho.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                Nenhuma entrega pendente de despacho no momento.
+              </p>
+            ) : (
+              pedidosDespacho.map((ped: any) => (
+                <div key={ped.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border rounded-lg p-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="outline" className="font-semibold">{ped.rota}</Badge>
+                      {ped.urgente && <Badge variant="destructive">Urgente</Badge>}
+                    </div>
+                    <p className="font-medium text-sm">{ped.descricao} • Qtd: {ped.quantidade}</p>
+                    <p className="text-xs text-muted-foreground">
+                      <User className="h-3 w-3 inline mr-1" />
+                      {ped.solicitante_nome}
+                      {ped.endereco ? ` — ${ped.endereco}` : ''}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5 shrink-0"
+                    onClick={() => confirmarEntregaPedidoMutation.mutate(ped)}
+                    disabled={confirmarEntregaPedidoMutation.isPending}
+                  >
+                    <CheckCircle className="h-4 w-4" />
+                    Confirmar Entrega
+                  </Button>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
 
         {/* Dialog para registrar operação */}
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

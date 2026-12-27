@@ -21,6 +21,7 @@ import { UserCircle } from 'lucide-react';
 import { PedidosMaterialCard } from '@/components/admin/PedidosMaterialCard';
 import { ConfiguracoesCard } from '@/components/admin/ConfiguracoesCard';
 import { UsuariosPendentesCard } from '@/components/admin/UsuariosPendentesCard';
+import { WhatsAppBaileysCard } from '@/components/admin/WhatsAppBaileysCard';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -228,6 +229,7 @@ export default function Index() {
         {/* Notificações de pedidos e configurações para admin */}
         {role === 'admin' && (
           <div className="mt-6 space-y-4">
+            <WhatsAppBaileysCard />
             <UsuariosPendentesCard />
             <PedidosMaterialCard showOnlyPending={true} />
             <ConfiguracoesCard />

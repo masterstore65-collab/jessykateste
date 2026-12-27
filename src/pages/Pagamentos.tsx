@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PageHeader } from '@/components/PageHeader';
 import { Loader2 } from 'lucide-react';
 import { ApuracaoCard } from '@/components/pagamentos/ApuracaoCard';
+import { ValesCard } from '@/components/pagamentos/ValesCard';
 import { HistoricoPagamentos } from '@/components/pagamentos/HistoricoPagamentos';
 
 export default function Pagamentos() {
@@ -31,6 +32,7 @@ export default function Pagamentos() {
       
       <main className="container py-6 space-y-6">
         <ApuracaoCard userId={user.id} />
+        <ValesCard userId={user.id} />
         <HistoricoPagamentos />
       </main>
     </div>

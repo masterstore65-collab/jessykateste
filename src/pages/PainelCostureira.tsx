@@ -16,6 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
+import { sendWhatsAppMessage } from '@/lib/whatsappApi';
 import { 
   Loader2, 
   Plus, 
@@ -54,6 +55,7 @@ export default function PainelCostureira() {
   const [lastRequest, setLastRequest] = useState<{ descricao: string; quantidade: string; urgente: boolean } | null>(null);
   const [requestForm, setRequestForm] = useState({
     tipoMaterial: '',
+    modeloId: '',
     descricao: '',
     quantidade: '1',
     urgente: false,
@@ -132,6 +134,55 @@ export default function PainelCostureira() {
     },
     enabled: !!user?.id,
   });
+
+  // Lotes recebidos pela costureira (com saldo pendente para entregar)
+  const { data: minhasAlocacoesLote = [] } = useQuery({
+    queryKey: ['minhas-alocacoes-lote', user?.id, meusPedidos],
+    queryFn: async () => {
+      const pedidoIds = (meusPedidos || [])
+        .filter((p: any) => ['aprovado', 'em_rota', 'entregue'].includes(p.status))
+        .map((p: any) => p.id);
+      if (pedidoIds.length === 0) return [];
+      const { data, error } = await (supabase as any)
+        .from('pedidos_material_lotes')
+        .select('*')
+        .in('pedido_id', pedidoIds);
+      if (error) return [];
+      return data as Array<{ lote_id: string; qtd_fardos: number; qtd_pecas: number }>;
+    },
+    enabled: !!user?.id && !!meusPedidos,
+  });
+
+  const meusLotesPendentes = useMemo(() => {
+    const map = new Map<string, { loteId: string; loteNome: string; fardos: number; enviado: number; costurado: number; pendente: number }>();
+    const loteDescMap = new Map((lotes || []).map((l) => [l.id, l.descricao || `Lote #${l.numero}`]));
+
+    minhasAlocacoesLote.forEach((a) => {
+      const cur = map.get(a.lote_id) || {
+        loteId: a.lote_id,
+        loteNome: loteDescMap.get(a.lote_id) || 'Lote',
+        fardos: 0,
+        enviado: 0,
+        costurado: 0,
+        pendente: 0,
+      };
+      cur.fardos += Number(a.qtd_fardos || 0);
+      cur.enviado += Number(a.qtd_pecas || 0);
+      map.set(a.lote_id, cur);
+    });
+
+    (producoes || []).forEach((p: any) => {
+      if (p.lote_id && map.has(p.lote_id)) {
+        map.get(p.lote_id)!.costurado += Number(p.quantidade || 0);
+      }
+    });
+
+    map.forEach((item) => {
+      item.pendente = Math.max(0, item.enviado - item.costurado);
+    });
+
+    return Array.from(map.values());
+  }, [minhasAlocacoesLote, producoes, lotes]);
 
   // Buscar número do WhatsApp do admin
   const { data: whatsappConfig } = useQuery({
@@ -218,23 +269,56 @@ export default function PainelCostureira() {
 
   const solicitarMaterialMutation = useMutation({
     mutationFn: async (values: typeof requestForm) => {
-      const descricaoCompleta = values.tipoMaterial 
+      const isAvental = values.tipoMaterial === 'avental';
+      const modeloObj = isAvental ? modelos?.find((m) => m.id === values.modeloId) : null;
+      const pecasPorFardo = (modeloObj as any)?.pecas_por_fardo || 240;
+      const qtdInput = parseInt(values.quantidade) || 1;
+      const totalPecas = isAvental ? qtdInput * pecasPorFardo : qtdInput;
+
+      const modeloDesc = modeloObj
+        ? `${modeloObj.nome}${modeloObj.gramatura ? ` (${modeloObj.gramatura}g)` : ''} — ${qtdInput} fardo(s) (${totalPecas} pçs)`
+        : '';
+
+      const descricaoCompleta = isAvental
+        ? `Avental: ${modeloDesc}${values.descricao ? ` - ${values.descricao}` : ''}`
+        : values.tipoMaterial
         ? `${tiposMaterial.find(t => t.value === values.tipoMaterial)?.label || values.tipoMaterial}${values.descricao ? ` - ${values.descricao}` : ''}`
         : values.descricao;
+
       const { error } = await supabase.from('pedidos_material').insert({
         solicitante_id: user?.id,
+        modelo_id: modeloObj?.id || null,
         descricao: descricaoCompleta,
-        quantidade: parseInt(values.quantidade) || 1,
+        qtd_fardos_solicitados: isAvental ? qtdInput : null,
+        quantidade: totalPecas,
         urgente: values.urgente,
         observacoes: values.observacoes || null,
       } as any);
       if (error) throw error;
+
+      // Notifica automaticamente o WhatsApp do Admin (se configurado)
+      if (whatsappConfig) {
+        const urgenciaTxt = values.urgente ? '🚨 *URGENTE*\n' : '';
+        await sendWhatsAppMessage(
+          whatsappConfig,
+          `📦 *Novo Pedido de Material!*\n` +
+            urgenciaTxt +
+            `👩 *Solicitante:* ${profile?.nome || user?.email}\n` +
+            `🧵 *Material:* ${descricaoCompleta}\n` +
+            (isAvental
+              ? `📦 *Fardos solicitados:* ${qtdInput} (${totalPecas} aventais)\n`
+              : `🔢 *Quantidade:* ${qtdInput}\n`) +
+            (values.observacoes ? `📝 *Obs:* ${values.observacoes}\n` : '') +
+            `\nAcesse o painel para aprovar (total ou parcial) e definir os lotes.`
+        );
+      }
+
       return { ...values, descricao: descricaoCompleta };
     },
     onSuccess: (values) => {
       queryClient.invalidateQueries({ queryKey: ['meus-pedidos'] });
       setLastRequest({ descricao: values.descricao, quantidade: values.quantidade, urgente: values.urgente });
-      setRequestForm({ tipoMaterial: '', descricao: '', quantidade: '1', urgente: false, observacoes: '' });
+      setRequestForm({ tipoMaterial: '', modeloId: '', descricao: '', quantidade: '1', urgente: false, observacoes: '' });
       setIsRequestDialogOpen(false);
       setShowSuccessDialog(true);
     },
@@ -444,7 +528,30 @@ export default function PainelCostureira() {
           </TabsList>
 
           {/* Tab Registrar */}
-          <TabsContent value="registrar">
+          <TabsContent value="registrar" className="space-y-4">
+            {meusLotesPendentes.filter((l) => l.pendente > 0).length > 0 && (
+              <Card className="border-amber-300 bg-amber-50/40">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-semibold text-amber-900 flex items-center gap-2">
+                    <Package className="h-4 w-4 text-amber-700" />
+                    Meus Lotes Pendentes de Entrega
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1.5 text-xs">
+                  {meusLotesPendentes
+                    .filter((l) => l.pendente > 0)
+                    .map((l) => (
+                      <div key={l.loteId} className="flex items-center justify-between bg-white border rounded px-3 py-2">
+                        <span className="font-semibold">{l.loteNome}</span>
+                        <span>
+                          Recebido: {l.enviado} pçs • Costurado: {l.costurado} pçs •{' '}
+                          <strong className="text-amber-700">Falta entregar: {l.pendente} pçs</strong>
+                        </span>
+                      </div>
+                    ))}
+                </CardContent>
+              </Card>
+            )}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
@@ -474,7 +581,7 @@ export default function PainelCostureira() {
                         <SelectContent>
                           {lotes?.map((lote) => (
                             <SelectItem key={lote.id} value={lote.id}>
-                              Lote {lote.semana.toString().padStart(2, '0')}
+                              {lote.descricao || `Lote ${lote.semana.toString().padStart(2, '0')}`}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -491,7 +598,10 @@ export default function PainelCostureira() {
                         <SelectContent>
                           {modelos?.map((modelo) => (
                             <SelectItem key={modelo.id} value={modelo.id}>
-                              {modelo.nome} (R$ {modelo.valor_costura.toFixed(2)})
+                              {modelo.nome}
+                              {modelo.gramatura ? ` • ${modelo.gramatura}g` : ''}
+                              {modelo.tamanho && modelo.tamanho !== 'Padrão' ? ` • ${modelo.tamanho}` : ''}
+                              {` (R$ ${modelo.valor_costura.toFixed(2)})`}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -629,7 +739,7 @@ export default function PainelCostureira() {
                         <Label htmlFor="tipoMaterial">Tipo de Material *</Label>
                         <Select 
                           value={requestForm.tipoMaterial} 
-                          onValueChange={(value) => setRequestForm({ ...requestForm, tipoMaterial: value })}
+                          onValueChange={(value) => setRequestForm({ ...requestForm, tipoMaterial: value, modeloId: '' })}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="Selecione o material" />
@@ -643,6 +753,28 @@ export default function PainelCostureira() {
                           </SelectContent>
                         </Select>
                       </div>
+                      {requestForm.tipoMaterial === 'avental' && (
+                        <div className="space-y-2">
+                          <Label>Modelo de Avental *</Label>
+                          <Select
+                            value={requestForm.modeloId}
+                            onValueChange={(value) => setRequestForm({ ...requestForm, modeloId: value })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Selecione o modelo e gramatura" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {modelos?.map((m) => (
+                                <SelectItem key={m.id} value={m.id}>
+                                  {m.nome}
+                                  {m.gramatura ? ` • ${m.gramatura}g` : ''}
+                                  {` (${(m as any).pecas_por_fardo || 240} pçs/fardo)`}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
                       <div className="space-y-2">
                         <Label htmlFor="descricao">Detalhes (opcional)</Label>
                         <Input
@@ -653,7 +785,9 @@ export default function PainelCostureira() {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="req-quantidade">Quantidade</Label>
+                        <Label htmlFor="req-quantidade">
+                          {requestForm.tipoMaterial === 'avental' ? 'Quantidade de Fardos *' : 'Quantidade'}
+                        </Label>
                         <Input
                           id="req-quantidade"
                           type="number"
@@ -661,6 +795,16 @@ export default function PainelCostureira() {
                           value={requestForm.quantidade}
                           onChange={(e) => setRequestForm({ ...requestForm, quantidade: e.target.value })}
                         />
+                        {requestForm.tipoMaterial === 'avental' && requestForm.modeloId && (() => {
+                          const m = modelos?.find((x) => x.id === requestForm.modeloId);
+                          const pf = (m as any)?.pecas_por_fardo || 240;
+                          const f = parseInt(requestForm.quantidade) || 0;
+                          return (
+                            <p className="text-xs text-primary font-medium">
+                              Total: {f} fardo(s) × {pf} pçs = {(f * pf).toLocaleString('pt-BR')} aventais
+                            </p>
+                          );
+                        })()}
                       </div>
                       <div className="flex items-center space-x-2">
                         <Switch

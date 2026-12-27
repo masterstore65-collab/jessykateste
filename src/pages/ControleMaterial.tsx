@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { Loader2, Plus, Truck } from 'lucide-react';
+import { Loader2, Plus, Truck, Search } from 'lucide-react';
 import { format } from 'date-fns';
 
 export default function ControleMaterial() {
@@ -20,9 +20,12 @@ export default function ControleMaterial() {
   const [data, setData] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [bairroId, setBairroId] = useState('');
   const [loteId, setLoteId] = useState('');
+  const [bobinaId, setBobinaId] = useState('');
   const [quantidadeEntregue, setQuantidadeEntregue] = useState('');
   const [quantidadeRecolhida, setQuantidadeRecolhida] = useState('');
   const [observacoes, setObservacoes] = useState('');
+  const [buscaRegistro, setBuscaRegistro] = useState('');
+  const [mostrarTodos, setMostrarTodos] = useState(false);
   
 
   const { data: bairros } = useQuery({
@@ -50,6 +53,19 @@ export default function ControleMaterial() {
     },
   });
 
+  const { data: bobinas } = useQuery({
+    queryKey: ['bobinas-ativas'],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from('bobinas_tecido')
+        .select('*')
+        .eq('ativo', true)
+        .order('lote_bobina');
+      if (error) throw error;
+      return data as Array<{ id: string; lote_bobina: string; material: string; cor: string; gramatura: number }>;
+    },
+  });
+
   const { data: registros, isLoading: loadingRegistros } = useQuery({
     queryKey: ['controle-material'],
     queryFn: async () => {
@@ -58,7 +74,7 @@ export default function ControleMaterial() {
         .select(`
           *,
           bairro:bairros(nome),
-          lote:lotes(numero, semana, ano)
+          lote:lotes(numero, semana, ano, descricao)
         `)
         .order('data', { ascending: false })
         .limit(20);
@@ -73,6 +89,7 @@ export default function ControleMaterial() {
       data: string;
       bairro_id: string;
       lote_id: string | null;
+      bobina_id: string | null;
       quantidade_entregue: number;
       quantidade_recolhida: number;
       observacoes: string;
@@ -80,13 +97,14 @@ export default function ControleMaterial() {
       const { error } = await supabase.from('controle_material').insert({
         bairro_id: values.bairro_id,
         lote_id: values.lote_id || null,
+        bobina_id: values.bobina_id || null,
         data: values.data,
         quantidade_entregue: values.quantidade_entregue,
         quantidade_recolhida: values.quantidade_recolhida,
         observacoes: values.observacoes || null,
         encarregada_id: user?.id,
         created_by: user?.id,
-      });
+      } as any);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -94,6 +112,7 @@ export default function ControleMaterial() {
       queryClient.invalidateQueries({ queryKey: ['controle-material'] });
       setBairroId('');
       setLoteId('');
+      setBobinaId('');
       setQuantidadeEntregue('');
       setQuantidadeRecolhida('');
       setObservacoes('');
@@ -113,6 +132,7 @@ export default function ControleMaterial() {
       data,
       bairro_id: bairroId,
       lote_id: loteId || null,
+      bobina_id: bobinaId || null,
       quantidade_entregue: parseInt(quantidadeEntregue) || 0,
       quantidade_recolhida: parseInt(quantidadeRecolhida) || 0,
       observacoes,
@@ -186,7 +206,22 @@ export default function ControleMaterial() {
                   <SelectContent>
                     {bairros?.map((bairro) => (
                       <SelectItem key={bairro.id} value={bairro.id}>
-                        {bairro.nome}
+                        {bairro.cidade ? `${bairro.cidade} — ${bairro.nome}` : bairro.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bobina">Lote da Bobina (opcional)</Label>
+                <Select value={bobinaId} onValueChange={setBobinaId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione a bobina de tecido" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bobinas?.map((b) => (
+                      <SelectItem key={b.id} value={b.id}>
+                        {b.lote_bobina} ({b.material} {b.cor} {b.gramatura}g)
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -238,40 +273,76 @@ export default function ControleMaterial() {
         </Card>
 
         <Card>
-          <CardHeader>
+          <CardHeader className="space-y-3">
             <CardTitle>Últimos Registros</CardTitle>
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+              <Input
+                value={buscaRegistro}
+                onChange={(e) => setBuscaRegistro(e.target.value)}
+                placeholder="Buscar por bairro ou lote..."
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {loadingRegistros ? (
               <div className="flex justify-center py-4">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
-            ) : registros?.length === 0 ? (
-              <p className="text-center text-muted-foreground py-4">
-                Nenhum registro encontrado
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {registros?.map((reg) => (
-                  <div
-                    key={reg.id}
-                    className="flex items-center justify-between rounded-lg border p-3"
-                  >
-                    <div>
-                      <p className="font-medium">{reg.bairro?.nome}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {format(new Date(reg.data), 'dd/MM/yyyy')}
-                        {reg.lote && ` • Lote ${reg.lote.semana.toString().padStart(2, '0')}`}
-                      </p>
+            ) : (() => {
+              const term = buscaRegistro.trim().toLowerCase();
+              const filtrados = (registros || []).filter((reg: any) => {
+                if (!term) return true;
+                const loteDesc = (reg.lote as any)?.descricao || `Lote ${reg.lote?.semana || ''}`;
+                return (
+                  String(reg.bairro?.nome || '').toLowerCase().includes(term) ||
+                  String(loteDesc).toLowerCase().includes(term)
+                );
+              });
+              const visiveis = mostrarTodos ? filtrados : filtrados.slice(0, 10);
+              if (filtrados.length === 0) {
+                return (
+                  <p className="text-center text-muted-foreground py-4">
+                    Nenhum registro encontrado
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  {visiveis.map((reg) => (
+                    <div
+                      key={reg.id}
+                      className="flex items-center justify-between rounded-lg border p-3"
+                    >
+                      <div>
+                        <p className="font-medium">{reg.bairro?.nome}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {format(new Date(reg.data), 'dd/MM/yyyy')}
+                          {reg.lote && ` • ${(reg.lote as any).descricao || `Lote ${reg.lote.semana.toString().padStart(2, '0')}`}`}
+                        </p>
+                      </div>
+                      <div className="text-right text-sm">
+                        <p className="text-warning">Entregue: {reg.quantidade_entregue}</p>
+                        <p className="text-success">Recolhido: {reg.quantidade_recolhida}</p>
+                      </div>
                     </div>
-                    <div className="text-right text-sm">
-                      <p className="text-warning">Entregue: {reg.quantidade_entregue}</p>
-                      <p className="text-success">Recolhido: {reg.quantidade_recolhida}</p>
+                  ))}
+                  {filtrados.length > 10 && (
+                    <div className="pt-1 text-center">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setMostrarTodos(!mostrarTodos)}
+                      >
+                        {mostrarTodos ? 'Mostrar menos' : `Ver todos (${filtrados.length})`}
+                      </Button>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
+                </div>
+              );
+            })()}
           </CardContent>
         </Card>
       </main>
